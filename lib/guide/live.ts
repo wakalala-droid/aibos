@@ -48,6 +48,9 @@ export class LiveGuide {
   private outCtx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   private playing = new Set<AudioBufferSourceNode>();
+  /** AI-BOS's voice on its way out, measured for the sphere (level()). */
+  private meter: AnalyserNode | null = null;
+  private meterBuf: Float32Array<ArrayBuffer> | null = null;
   private playAt = 0;
   private ready = false;
   private muted = false;
@@ -198,7 +201,14 @@ export class LiveGuide {
     for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 0x8000;
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.connect(ctx.destination);
+    if (!this.meter) {
+      this.meter = ctx.createAnalyser();
+      this.meter.fftSize = 512;
+      this.meter.smoothingTimeConstant = 0;
+      this.meter.connect(ctx.destination);
+      this.meterBuf = new Float32Array(this.meter.fftSize);
+    }
+    src.connect(this.meter);
     this.playAt = Math.max(this.playAt, ctx.currentTime + 0.03);
     src.start(this.playAt);
     this.playAt += buf.duration;
@@ -208,6 +218,20 @@ export class LiveGuide {
       this.playing.delete(src);
       if (!this.playing.size && !this.over) this.cb.onPhase('listening');
     };
+  }
+
+  /**
+   * How loud AI-BOS is right now, 0..1 (the last ~21 ms of its voice): the
+   * water sphere moves with it while AI-BOS speaks.
+   */
+  level(): number {
+    const m = this.meter;
+    const b = this.meterBuf;
+    if (!m || !b || this.over || !this.playing.size) return 0;
+    m.getFloatTimeDomainData(b);
+    let sum = 0;
+    for (let i = 0; i < b.length; i++) sum += b[i] * b[i];
+    return 1 - Math.exp(-Math.sqrt(sum / b.length) * 10);
   }
 
   /** Stop what is still to play (the owner talked over AI-BOS). */
@@ -240,6 +264,8 @@ export class LiveGuide {
     this.mic?.getTracks().forEach((t) => t.stop());
     void this.inCtx?.close().catch(() => {});
     void this.outCtx?.close().catch(() => {});
+    this.meter = null;
+    this.meterBuf = null;
     try { this.ws?.close(1000); } catch { /* closed */ }
     this.cb.onPhase('ended');
     this.cb.onEnd(why);

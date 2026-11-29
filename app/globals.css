@@ -1812,6 +1812,8 @@ a.bento:focus-visible, button.bento:focus-visible { outline: 2px solid var(--cya
 .ws-check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--fs-body); color: var(--text-2); cursor: pointer; }
 .ws-check input { width: 20px; height: 20px; accent-color: var(--cyan); }
 .ws-gap { margin-top: 16px; }
+.ws-picture { display: grid; place-items: center; padding: 28px 16px; background: #03121D; border-radius: 12px; overflow: hidden; }
+.ws-picture-controls { display: grid; gap: 10px; margin-top: 16px; }
 .ws-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); gap: 18px; margin-top: 16px; }
 .ws-grid.is-wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
 .ws-fig { margin: 0; min-width: 0; }

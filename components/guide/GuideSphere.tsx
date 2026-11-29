@@ -118,7 +118,6 @@ export default function GuideSphere() {
   const [phase, setPhase] = useState<GuidePhase>('ended');
   const [view, setView] = useState<View>('full');
   const [said, setSaid] = useState('');
-  const [heard, setHeard] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const [noMic, setNoMic] = useState(false);
   const [typed, setTyped] = useState('');
@@ -130,6 +129,8 @@ export default function GuideSphere() {
   const [pointSeq, setPointSeq] = useState(0);
 
   const live = useRef<LiveGuide | null>(null);
+  /** AI-BOS's voice as it plays: the water moves with it while AI-BOS speaks. */
+  const voiceLevel = useCallback(() => live.current?.level() ?? 0, []);
   const session = useRef<string | null>(null);
   const starting = useRef(false);                      // between the tap and the live session
   const cancelled = useRef(false);                     // ended before the session came
@@ -381,7 +382,6 @@ export default function GuideSphere() {
     setOffer(null);
     setNote(null);
     setSaid('');
-    setHeard('');
     setTyped('');
     setNoMic(false);
     if (!navigator.mediaDevices?.getUserMedia || typeof WebSocket === 'undefined' || typeof AudioWorkletNode === 'undefined') {
@@ -415,7 +415,6 @@ export default function GuideSphere() {
       onPhase: (p) => { setPhase(p); if (p === 'listening') setDoing(''); },
       onCaption: (who, text, fresh) => {
         if (who === 'aibos') setSaid((t) => (fresh ? text : t + text).slice(-400));
-        else setHeard((t) => (fresh ? text : t + text).slice(-200));
       },
       onTool,
       onEnd: (why) => {
@@ -598,7 +597,7 @@ export default function GuideSphere() {
         >
           {/* Live only while it talks out on the page: behind the full screen it
               rests as a picture, so only one sphere draws water at a time. */}
-          <AibosSphere size={SIZE} phase={sphere} pulse={heard} still={!on || full || still()} />
+          <AibosSphere size={SIZE} phase={sphere} voice={voiceLevel} still={!on || full || still()} />
         </button>
 
         {/* Out on the page, what AI-BOS says is still read to a screen reader. */}
@@ -664,11 +663,11 @@ export default function GuideSphere() {
 
       {/* The talk, full screen: the water sphere alone (components/talk/TalkOverlay.tsx). */}
       {full && (
-        <TalkOverlay phase={sphere} pulse={heard} live={readOut || WORDS[phase]}
+        <TalkOverlay phase={sphere} voice={voiceLevel} live={readOut || WORDS[phase]}
           hint={noMic ? 'Your microphone is off, so type to AI-BOS. To talk out loud, allow the microphone for this site.' : null}
           onEnd={end}>
           {noMic && (
-            <form className="talk-type" onSubmit={(e) => { e.preventDefault(); const t = typed.trim(); if (t) { live.current?.sendText(t); setHeard(t); setTyped(''); } }}>
+            <form className="talk-type" onSubmit={(e) => { e.preventDefault(); const t = typed.trim(); if (t) { live.current?.sendText(t); setTyped(''); } }}>
               <label htmlFor="guide-typed" className="sr-only">Type to AI-BOS</label>
               <input id="guide-typed" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ask or tell AI-BOS anything" autoFocus />
               <button type="submit" className="pill pill-primary">Send</button>

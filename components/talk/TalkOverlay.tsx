@@ -18,11 +18,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useModalFocus } from '@/hooks/useModalFocus';
 import AibosSphere, { type SpherePhase } from './AibosSphere';
 
-export default function TalkOverlay({ phase, pulse, live, hint, onEnd, onSphere, sphereLabel = 'Talk now', children }: {
-  /** What the water shows: Thinking while AI-BOS works, Listening otherwise (the voice swells it). */
+export default function TalkOverlay({ phase, voice, live, hint, onEnd, onSphere, sphereLabel = 'Talk now', children }: {
+  /** What the water shows: still while AI-BOS listens, moving with its voice while it speaks, Thinking while it works. */
   phase: SpherePhase;
-  /** Change it when a word is heard and the water stirs. */
-  pulse?: number | string;
+  /** AI-BOS's voice, 0..1, while it speaks (the live talk measures it). */
+  voice?: () => number;
   /** What AI-BOS is doing and saying, read to a screen reader and never shown. */
   live: string;
   /** One short line, only when the owner has to do something. */
@@ -69,7 +69,7 @@ export default function TalkOverlay({ phase, pulse, live, hint, onEnd, onSphere,
         {/* The sphere never moves in the tree, so its water is never started again
             when it can or cannot be tapped; the tap target lies over it. */}
         <div className="talk-sphere">
-          <AibosSphere size={size} phase={phase} pulse={pulse} />
+          <AibosSphere size={size} phase={phase} voice={voice} />
           {onSphere && <button type="button" className="talk-sphere-btn" onClick={onSphere} aria-label={sphereLabel} />}
         </div>
         {hint ? <p className="talk-hint">{hint}</p> : null}

@@ -224,7 +224,6 @@ export function FloatingAiAssistant() {
     {talking && (
       <TalkOverlay
         phase={talk.phase === 'resting' ? 'idle' : talk.phase as SpherePhase}
-        pulse={talk.heard}
         live={talkLive}
         hint={talk.phase === 'resting' ? (talk.error ?? 'I did not catch anything. Tap the sphere and speak.') : talkWhy}
         onSphere={canTapSphere ? talk.interrupt : null}

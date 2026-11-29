@@ -1,31 +1,38 @@
 # The AI-BOS water sphere
 
-The AI-BOS sphere as real water: a WebGL 2 renderer with the exact AI-BOS logo inside the water, built to the handoff brief (`AIBOS_WATER_SPHERE_HANDOFF.zip`, revision 1.2; a copy lives in `docs/water-sphere/handoff/` on the owner's machine). Review it at **/admin/design/water-sphere**.
+The AI-BOS sphere as real water with the exact AI-BOS logo inside it, built to the handoff brief (`AIBOS_WATER_SPHERE_HANDOFF.zip`, revision 1.2; a copy lives in `docs/water-sphere/handoff/` on the owner's machine). Review it at **/admin/design/water-sphere**.
+
+Since 29 Nov 2026 two renderers share the sphere (owner: "use the actual images themselves that I gave you"):
+
+- **Listening and Speaking: the owner's own picture** (`lib/water/image`, below). Listening is keyframe 01 of the handoff exactly, still. Speaking moves that same picture with AI-BOS's voice and takes its ridges, spray and beads from keyframe 05.
+- **Thinking: the living water** (`lib/water`, the rest of this file), unchanged. The picture hands over to it and takes the sphere back after.
 
 ## Where it runs
 
 | Place | Size | What it shows |
 | --- | --- | --- |
-| Talk screen (`components/talk/TalkOverlay.tsx`) | 300 px box (220 px on a phone or a short window), alone on the brief's #03121D with only End | Live water: Listening while AI-BOS listens or speaks, Thinking while it thinks. Every talk opens it: the sphere, Home's Talk, the team scene, the chat's Talk |
+| Talk screen (`components/talk/TalkOverlay.tsx`) | 300 px box (220 px on a phone or a short window), alone on the brief's #03121D with only End | Live water: the picture still while AI-BOS listens, moving with its voice while it speaks, Thinking while it thinks. Every talk opens it: the sphere, Home's Talk, the team scene, the chat's Talk |
 | Guide sphere (`components/guide/GuideSphere.tsx`) | 56 px on a navy disc | The emblem still while it rests and behind the full screen; live water while AI-BOS shows something on the page during a talk |
 | Team scene (`components/team/TeamScene.tsx`) | 56 px | The emblem still |
 
-Only one sphere draws water at a time: behind the full screen the guide sphere is a picture. All three go through `components/talk/AibosSphere.tsx` (props `size`, `phase`, `pulse`, `still`, `label`; the voice bars either side went on 29 Nov 2026), which draws `components/water/WaterSphere.tsx` at 1.25 times its box, centred, so the water is 0.8 of the box (as the old glass was) and every bead lands inside the canvas. Phases map to the two water states: `thinking` is Thinking, everything else is Listening. While AI-BOS speaks, its voice feeds the water's input level; each word heard gives a short stir.
+Only one sphere draws water at a time: behind the full screen the guide sphere is a picture. All three go through `components/talk/AibosSphere.tsx` (props `size`, `phase`, `voice`, `still`, `label`), which draws `components/water/WaterSphere.tsx` at 1.25 times its box, centred, so the water is 0.8 of the box (as the old glass was) and every bead lands inside the canvas. Phases map to three states: `thinking` is Thinking, `speaking` and `briefing` are Speaking, everything else is Listening (still: AI-BOS only listens). The live talk measures AI-BOS's real voice as it plays (`LiveGuide.level()`, an analyser on its audio) and passes it as `voice`; the browser's own voice cannot be measured, so there the water follows a voice's rhythm (about 4.6 syllables a second in phrases).
 
 ## Using it
 
 ```tsx
 import WaterSphere from '@/components/water/WaterSphere';
 
-<WaterSphere size={375} state="thinking" />                 // live
-<WaterSphere size={70} state="listening" still />           // a picture, no WebGL
-<WaterSphere size={375} state="listening" input={() => micLevel} />
+<WaterSphere size={375} state="listening" />                    // the owner's picture, still
+<WaterSphere size={375} state="speaking" voice={() => level} />  // moving with the voice, 0..1 a frame
+<WaterSphere size={375} state="thinking" />                     // lib/water's Thinking
+<WaterSphere size={70} state="listening" still />               // a picture, no WebGL
 ```
 
 `size` is the square canvas in CSS px. The water body is 64.5% of it; below 120 px the emblem shows alone (an exact UV crop of the artwork, never a redraw). The component:
 
 - shows the renderer's own still at once and fades to the live canvas once the water has drawn a frame with the logo;
-- loads the renderer's code only when a live sphere mounts (`import('@/lib/water/engine')`), so a page of stills never downloads it;
+- loads the renderers' code only when a live sphere mounts (`import('@/lib/water/image/engine')` and `import('@/lib/water/engine')`), so a page of stills never downloads it;
+- makes Thinking's engine with the sphere, its canvas off the page (drawing nothing) until the picture hands over to it;
 - shows the stills instead with `still`, with `prefers-reduced-motion` (changing state in 250 ms), without WebGL 2, if the renderer fails to start or while a lost context is away;
 - hands its WebGL context back on unmount (browsers keep about 16).
 
@@ -55,9 +62,33 @@ Every setting is in `config.ts` (units: fractions of R, seconds, radians), each 
 | `engine.ts` | WebGL 2 resources, the clock, pausing, auto quality, context loss, stats and snapshots |
 | `timeline.ts`, `timeline_30s.json` | The 30-second demo read from the handoff's own JSON (monotone curves through its keyframes, exact gate events) and the live state ramps |
 | `droplets.ts` | The seeded bead pool and wisps: gather, neck, flight, floating pause, return and merge, all on the one vortex |
-| `components/water/WaterSphere.tsx` | The React element |
-| `components/water/WaterReview.tsx` | The review page |
+| `components/water/WaterSphere.tsx` | The React element (both renderers) |
+| `components/water/PictureReview.tsx`, `WaterReview.tsx` | The review page: the picture in its three states, then the living water |
+| `image/config.ts`, `image/motion.ts`, `image/shaders.ts`, `image/engine.ts` | The owner's picture as the water (below) |
+| `image/plate.ts`, `public/water/plate/` | Built by `scripts/water_plate.py` from keyframes 01 and 05: do not edit by hand |
 | `public/water/` | The logo, four stills (`sphere-*.webp`), the four-second loop, the reference images (`reference/`) |
+
+## The owner's picture (`lib/water/image`)
+
+Built from the owner's own handoff pictures by `scripts/water_plate.py` (Python with numpy, scipy and Pillow; about two minutes):
+
+```
+python scripts/water_plate.py ../docs/water-sphere/handoff/animation/keyframes/01_00s_listening.png public/water/aibos-logo-original.png --detach ../docs/water-sphere/handoff/animation/keyframes/05_07s_detach.png
+```
+
+- `public/water/plate/listening.webp` (317 KB): keyframe 01 on a transparent square, 1.36 R each way round the ball. The ball is opaque and its glow soft light; the picture's generated logo is lifted out (a harmonic fill) and the exact artwork is drawn there instead, placed by the mark (overlap 0.96) in the colour the picture gives it (a fitted 3 x 3 matrix and offset), with its glow redrawn from the artwork. At rest the engine draws the picture to within 3/255 (mean) of keyframe 01.
+- `public/water/plate/detach.webp` (433 KB): keyframe 05 on the same square (the generator kept the camera: 01's rim circle sits on 05's ball), its logo lifted out too.
+- `public/water/plate/beads.webp` (26 KB): twelve of keyframe 05's own bubbles, 10 to 42 px across.
+
+What the states do (`image/config.ts` holds every number with its reason):
+
+| State | What moves |
+| --- | --- |
+| Listening | Nothing: the picture exactly, drawn once |
+| Speaking | The ball breathes with each phrase and wobbles with each syllable (its 2, 3 and 4 lobed shape modes as damped springs); waves run over the surface and bend the picture under them; each syllable sends a ring of keyframe 05's fine wet ridges from the front to the rim; the picture's light lines shimmer; drops gather on the rim and leave as keyframe 05's beads; where water leaves, keyframe 05's own spray is thrown out, spreading, falling and fading. It calms within about a second and a half of the voice stopping; once nothing moves (about five seconds) the exact still is drawn and the loop stops |
+| Thinking | The picture roughens into keyframe 05's ridges and churns as it fades (0.6 s) over lib/water's Thinking, already building up underneath; its logo slides the 0.016 R and 1.4% to where lib/water draws the logo, so the two cross as one. Coming back, the picture returns as lib/water calms (0.55 to 1.15 s) |
+
+The motion is stepped at 1/120 s from a seeded generator, so the same voice always moves the water the same way (stills and video too). Speed on the owner's laptop (Intel HD 620): 6 to 7 ms a frame speaking at 540 px.
 
 ## Timing
 
