@@ -1,8 +1,10 @@
 // lib/water/image/shaders.ts
-// GLSL for the image water: one pass draws the owner's picture (the plate)
-// moved by the voice, with the exact logo inside it; a second draws the
-// drops that spill. Everything works on the picture's own sRGB colours,
-// premultiplied, on a transparent canvas.
+// GLSL for the image water: one pass draws the water (the owner's keyframes:
+// the listening picture alone at rest, or two keyframes with the first moving
+// onto the next while each streams along its own lines) moved by the voice,
+// with the exact logo inside it; a second draws the drops that spill.
+// Everything works on the pictures' own sRGB colours, premultiplied, on a
+// transparent canvas.
 
 /** A full-screen triangle; vP is the scene position in R (+y up). */
 export const FULL_VS = /* glsl */ `#version 300 es
@@ -15,7 +17,7 @@ void main() {
 }`;
 
 const COMMON = /* glsl */ `
-uniform sampler2D uPlate;
+uniform sampler2D uPlate;   // keyframe 01, the listening picture, on its own sharper plate
 uniform float uSpan;
 uniform float uPlateBias;   // mip bias: the plate is about 1.5x the screen; trilinear alone would soften the picture
 vec2 plateUV(vec2 p) { return vec2(p.x, -p.y) / (2.0 * uSpan) + 0.5; }
@@ -24,6 +26,7 @@ vec4 plate(vec2 p) { return texture(uPlate, plateUV(p), uPlateBias); }
 
 export const PLATE_FS = /* glsl */ `#version 300 es
 precision highp float;
+precision highp sampler2DArray;
 in vec2 vP;
 out vec4 oCol;
 ${COMMON}
@@ -32,14 +35,39 @@ uniform vec4 uLogoRect;     // centre x, y and half width, half height of the ar
 uniform vec4 uLogoUV;       // its rectangle in the texture: u0, v0, u1, v1
 uniform mat3 uLogoM;        // the colour the picture gives the logo (premultiplied: M rgb + O a)
 uniform vec3 uLogoO;
-uniform vec3 uGlowCol;      // the logo's glow in the water
+uniform vec3 uGlowCol;      // the logo's glow in the glassy water (the churning keyframes have their own light round it)
 uniform vec3 uGlowLod;      // near and far blur (mip levels) and the near share
+uniform float uGlowW;       // how glassy the water is (1: a calm keyframe)
 uniform float uLogoRefract;
 
+// ---- the keyframes ----
+uniform sampler2DArray uSeq;  // keyframes 02..16 on the plate's square (the app loads 04..15)
+uniform sampler2D uFlows;     // how each keyframe streams, and how one moves onto the next
+uniform sampler2D uShade;     // how each keyframe lit its water round the logo
+uniform int uSeqOn;           // 0: keyframe A alone, exactly
+uniform ivec2 uLayer;         // A's and B's layers in uSeq (-1: the listening plate)
+uniform vec2 uKeyCell;        // A's and B's cells in uFlows and uShade (keyframe id - 1)
+uniform float uMorphCell;     // the pair's cell in uFlows (-1: none)
+uniform float uMorphSign;     // +1: stored A to B; -1: stored B to A
+uniform float uMix;           // 0 at A, 1 at B
+uniform float uW;             // how much of B shows
+uniform vec2 uTau;            // how far each has streamed (R at full flow): A since it showed, B (negative) until it shows
+uniform vec4 uFlowGeom;       // cell, stride, cols, morph scale
+uniform vec2 uFlowSize;       // the atlas, px
+uniform vec3 uShadeGeom;      // cell, cols, half (R)
+uniform vec2 uShadeSize;
+uniform vec4 uBlend;          // light-and-shade mip level, detail likeness, the listening plate's level shift, keyframe mip bias
+uniform vec2 uShadeClamp;
+uniform float uCalmCore;      // how much the water right round the logo moves
+
+// ---- the voice ----
 uniform float uTime;
 uniform float uBreath;
-uniform vec3 uModeA;        // the ball's 2, 3 and 4 lobed wobble: heights (R)
+uniform vec3 uModeA;        // the ball's 2, 3 and 4 lobed wobble: heights at the rim (R)
 uniform vec3 uModeP;        // and their axes (rad)
+uniform float uLens;        // the front's swell (R at its strongest)
+uniform float uModeTilt;    // how much the modes' slope bends the picture inside
+uniform float uRimLight;    // the rim catches more light where it curves more
 uniform vec4 uBumps[8];     // rim bulges: angle, height, width
 uniform int uBumpN;
 uniform vec4 uRings[6];     // ripple rings: age (s), height (R)
@@ -52,7 +80,6 @@ uniform float uFlow;
 uniform float uCaustic;
 uniform float uGlint;
 uniform vec2 uLimb;
-uniform float uTwist;
 uniform float uVis;
 uniform vec3 uH1;           // half vectors of the two lights, their sharpness and gain
 uniform vec3 uH2;
@@ -70,13 +97,79 @@ uniform vec4 uSprayShape;   // speed (R/s), spread (1/s), fall (R/s^2), life (s)
 
 float wrapd(float a) { return atan(sin(a), cos(a)); }
 
+// ---------- the keyframes ----------
+
+vec4 keyAt(int layer, vec2 x) {
+  vec2 uv = plateUV(x);
+  return layer < 0 ? texture(uPlate, uv, uPlateBias) : texture(uSeq, vec3(uv, float(layer)), uBlend.w);
+}
+
+// the same keyframe's light and shade (its blurred self)
+vec4 keyLow(int layer, vec2 x) {
+  vec2 uv = plateUV(x);
+  return layer < 0 ? textureLod(uPlate, uv, uBlend.x + uBlend.z) : textureLod(uSeq, vec3(uv, float(layer)), uBlend.x);
+}
+
+// a flow from the atlas at x (R, +y up): cell i, its value times scale
+vec2 flowAt(float cell, vec2 x, float scale) {
+  vec2 uv = clamp(plateUV(x), 0.0, 1.0);
+  float row = floor(cell / uFlowGeom.z + 1e-3);
+  float col = cell - row * uFlowGeom.z;
+  vec2 t = vec2(col, row) * uFlowGeom.y + 1.0 + uv * uFlowGeom.x;
+  vec2 v = texture(uFlows, t / uFlowSize).rg;
+  return (v * 255.0 - 128.0) / 127.0 * scale;
+}
+
+// how keyframe (cell + 1) lit its water at x (1: as the water round about)
+float shadeAt(float cell, vec2 x) {
+  vec2 uv = vec2(x.x, -x.y) / (2.0 * uShadeGeom.z) + 0.5;
+  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return 1.0;
+  float row = floor(cell / uShadeGeom.y + 1e-3);
+  float col = cell - row * uShadeGeom.y;
+  vec2 t = vec2(col, row) * uShadeGeom.x + clamp(uv * uShadeGeom.x, 0.5, uShadeGeom.x - 0.5);
+  return texture(uShade, t / uShadeSize).r * (255.0 / 128.0);
+}
+
+// The water at x: keyframe A moving onto B (each streaming along its own lines),
+// A's light and shade crossing into B's with the fine detail kept at full
+// strength. Each keyframe's shading round the logo stays where the logo is: it
+// is divided out where the water comes from and put back where it is.
+vec4 seqWater(vec2 x) {
+  if (uSeqOn == 0) return keyAt(uLayer.x, x);
+  // what lies under the logo in each keyframe is filled in: the pool round it moves least
+  vec2 box = max(abs(x - uLogoRect.xy) - uLogoRect.zw, 0.0);
+  float kz = mix(uCalmCore, 1.0, smoothstep(0.0, 0.22, length(box)));
+  vec2 F = uMorphCell >= 0.0 ? uMorphSign * flowAt(uMorphCell, x, uFlowGeom.w) * kz : vec2(0.0);
+  vec2 xa = x - uMix * F - (uTau.x * kz) * flowAt(uKeyCell.x, x, 1.0);
+  vec2 xb = x + (1.0 - uMix) * F - (uTau.y * kz) * flowAt(uKeyCell.y, x, 1.0);
+  float ra = clamp(shadeAt(uKeyCell.x, x) / max(shadeAt(uKeyCell.x, xa), 0.05), uShadeClamp.x, uShadeClamp.y);
+  float rb = clamp(shadeAt(uKeyCell.y, x) / max(shadeAt(uKeyCell.y, xb), 0.05), uShadeClamp.x, uShadeClamp.y);
+  vec4 a = keyAt(uLayer.x, xa);
+  vec4 b = keyAt(uLayer.y, xb);
+  vec4 la = keyLow(uLayer.x, xa);
+  vec4 lb = keyLow(uLayer.y, xb);
+  a.rgb *= ra; la.rgb *= ra;
+  b.rgb *= rb; lb.rgb *= rb;
+  float w = uW;
+  float v = 1.0 - w;
+  float k = inversesqrt(max(v * v + w * w + 2.0 * uBlend.y * v * w, 1e-4));
+  vec4 col;
+  col.rgb = mix(la.rgb, lb.rgb, w) + (v * (a.rgb - la.rgb) + w * (b.rgb - lb.rgb)) * k;
+  col.a = clamp(mix(a.a, b.a, w), 0.0, 1.0);
+  col.rgb = clamp(col.rgb, 0.0, col.a);
+  return col;
+}
+
 // keyframe 05's fine detail at p: the picture less its blurred self
 vec4 detail(vec2 p, float lod) {
   vec2 uv = plateUV(p);
   return texture(uDetach, uv, uPlateBias) - textureLod(uDetach, uv, lod);
 }
 
-float shapeG(float th) {
+// ---------- the ball's shape ----------
+
+// the rim's own outline at th (R beyond 1): breathing, the wobble, the bulges
+float rimAt(float th) {
   return uBreath + uModeA.x * cos(2.0 * th - uModeP.x) + uModeA.y * cos(3.0 * th - uModeP.y) + uModeA.z * cos(4.0 * th - uModeP.z);
 }
 
@@ -89,6 +182,18 @@ float shapeL(float th) {
     s += b.y * exp(-(d * d) / (b.z * b.z));
   }
   return s;
+}
+
+// The front surface's height change from the wobble (seen from the front): each
+// mode rho^n cos(n th) over the front's depth, so it tilts most near the rim.
+float modeH(vec2 x) {
+  float r = min(length(x), 0.985);
+  float th = atan(x.y, x.x);
+  float r2 = r * r;
+  float z = max(sqrt(1.0 - r2), 0.2);
+  return (uModeA.x * cos(2.0 * th - uModeP.x) * r2
+        + uModeA.y * cos(3.0 * th - uModeP.y) * r2 * r
+        + uModeA.z * cos(4.0 * th - uModeP.z) * r2 * r2) / z;
 }
 
 // One travelling wave over the ball: height a sin(k.n - w t + phase).
@@ -110,6 +215,8 @@ vec2 currents(vec2 q, float t) {
   v += 0.55 * 2.0 * cos(2.0 * dot(vec2(-0.70, -0.71), q) + 0.55 * t + 5.3) * vec2(-0.71, 0.70);
   return v / 7.5;
 }
+
+// ---------- the logo ----------
 
 vec2 logoUV(vec2 p) {
   vec2 rel = (p - uLogoRect.xy) / uLogoRect.zw;
@@ -140,9 +247,19 @@ void main() {
   float r = length(p);
   float th = atan(p.y, p.x);
 
-  // 1. The ball's shape: breathing and wobble move all of it; rim bulges only the rim.
-  float wRim = smoothstep(0.55, 1.0, r);
-  vec2 q = p / (1.0 + shapeG(th) + shapeL(th) * wRim);
+  // 1. The ball's shape. Breathing moves all of it. The wobble is the ball's own
+  //    modes: the rim by their height, the inside by rho^(n+1) of it (a water
+  //    ball's surface seen from the front), so the edge wobbles and the middle
+  //    stays. The front swells toward the viewer like a lens: the water inside
+  //    grows and settles (most half way out). Rim bulges move only the rim.
+  float rho = min(r, 1.0);
+  float r2 = rho * rho;
+  float m2 = uModeA.x * cos(2.0 * th - uModeP.x);
+  float m3 = uModeA.y * cos(3.0 * th - uModeP.y);
+  float m4 = uModeA.z * cos(4.0 * th - uModeP.z);
+  float d = uBreath * r + m2 * r2 * rho + m3 * r2 * r2 + m4 * r2 * r2 * rho
+          + uLens * r * (1.0 - r2) + shapeL(th) * smoothstep(0.55, 1.0, r);
+  vec2 q = r > 1e-5 ? p * (1.0 - d / r) : p;
   float rq = length(q);
 
   // 2. The front surface over that point, and the waves on it.
@@ -186,6 +303,12 @@ void main() {
   }
   g -= n0 * dot(n0, g);          // the surface's own slope
   g *= inside;
+  // the wobble tilts the front too (most near the rim, where the modes live)
+  if (uModeTilt > 0.0 && rq < 1.0) {
+    vec2 e = vec2(0.01, 0.0);
+    vec2 gm = vec2(modeH(q + e.xy) - modeH(q - e.xy), modeH(q + e.yx) - modeH(q - e.yx)) / (2.0 * e.x);
+    g.xy += uModeTilt * n0.z * gm * (1.0 - smoothstep(0.96, 1.0, rq));
+  }
   float lapN = clamp(-lap / lapW, -1.0, 1.0) * inside;
 
   // where the water spills, the rim ruffles first
@@ -193,43 +316,45 @@ void main() {
   for (int i = 0; i < 6; i++) {
     if (i >= uSprayN || rq < 0.8) break;
     vec4 B = uSpray[i];
-    float d = wrapd(th - B.x);
-    rimRuffle += B.z * exp(-(d * d) / (B.w * B.w)) * exp(-B.y / 0.35);
+    float dd = wrapd(th - B.x);
+    rimRuffle += B.z * exp(-(dd * dd) / (B.w * B.w)) * exp(-B.y / 0.35);
   }
   rimRuffle *= smoothstep(0.8, 0.97, rq);
   float ridge = clamp(uRidge.x * ringMask + uRidge.y * crest + uRidge.z * rimRuffle + uRidge.w, 0.0, 1.0)
               * (1.0 - smoothstep(0.985, 1.0, rq));
 
-  // 3. Where the picture under this pixel comes from: bent by the waves, swayed by the currents,
-  //    and twisted as it hands over to Thinking.
+  // 3. Where the water under this pixel comes from: bent by the waves and the
+  //    wobble's tilt, swayed by the currents.
   vec2 refr = -uRefr * g.xy;
   float core = 1.0 - smoothstep(0.78, 0.97, rq);
-  vec2 src = q;
-  if (uTwist > 0.0) {
-    float a = uTwist * (1.0 - rq * rq) * (1.0 - rq * rq) * core;
-    float c = cos(a), sn = sin(a);
-    src = vec2(c * q.x - sn * q.y, sn * q.x + c * q.y);
-  }
-  src += refr + uFlow * currents(q, uTime) * core;
-  vec4 water = plate(src);
+  vec2 src = q + refr + uFlow * currents(q, uTime) * core;
+  vec4 water = seqWater(src);
 
   // 3b. Keyframe 05's fine wet ridges where the voice ruffles the water.
   if (ridge > 0.002) water.rgb = clamp(water.rgb + detail(src, uDetailLod.x).rgb * (uRidgeGain * ridge * water.a), 0.0, water.a);
 
-  // 4. The picture's light lines shimmer: brighter where the waves focus light.
+  // 4. The pictures' light lines shimmer: brighter where the waves focus light.
   if (uCaustic > 0.0) {
     vec3 straight = water.rgb / max(water.a, 1e-4);
     float lum = dot(straight, vec3(0.25, 0.5, 0.25));
     water.rgb *= 1.0 + uCaustic * lapN * smoothstep(0.18, 0.62, lum);
   }
 
-  // 5. The exact logo inside the water, in the picture's colours, with its glow.
-  vec2 lp = q + uLogoRefract * refr;
-  water.rgb += uGlowCol * logoGlow(lp) * water.a;
+  // 4b. Where the wobbling rim bulges it curves more and catches more light.
+  if (uRimLight > 0.0) {
+    float kap = 3.0 * m2 + 8.0 * m3 + 15.0 * m4;      // the rim's curvature change: (n^2 - 1) x each mode
+    float band = smoothstep(0.8, 0.97, rq) * (1.0 - smoothstep(1.0, 1.1, rq));
+    water.rgb = clamp(water.rgb * (1.0 + uRimLight * clamp(kap, -0.6, 0.6) * band), 0.0, water.a);
+  }
+
+  // 5. The exact logo inside the water, in the pictures' colours, with its glow in glassy water.
+  //    It sits still in the middle of the ball (only the waves bend it a little).
+  vec2 lp = p + uLogoRefract * refr;
+  water.rgb += uGlowCol * (uGlowW * logoGlow(lp)) * water.a;
   vec4 logo = logoAt(lp);
   vec4 col = logo + (1.0 - logo.a) * water;
 
-  // 6. Light caught by the moving surface, on top of the picture's own highlights.
+  // 6. Light caught by the moving surface, on top of the pictures' own highlights.
   if (uGlint > 0.0) {
     vec3 n = normalize(n0 - g);
     float gl = uLightPow.y * max(spec(n, uH1, uLightPow.x) - spec(n0, uH1, uLightPow.x), 0.0)
@@ -248,10 +373,10 @@ void main() {
       vec2 pg = p + vec2(0.0, 0.5 * uSprayShape.z * age * age);
       float rg = length(pg);
       float tg = atan(pg.y, pg.x);
-      float d = wrapd(tg - B.x);
-      float wa = exp(-(d * d) / (B.w * B.w));
+      float dd = wrapd(tg - B.x);
+      float wa = exp(-(dd * dd) / (B.w * B.w));
       if (wa < 0.01) continue;
-      float e = rg - (1.0 + shapeG(tg));
+      float e = rg - (1.0 + rimAt(tg));
       float ep = (e - uSprayShape.x * age) / (1.0 + uSprayShape.y * age);   // where this spray sat in the picture
       if (ep < 0.015) continue;
       vec4 s = max(detail((1.0 + ep) * pg / max(rg, 1e-4), uDetailLod.y), 0.0);

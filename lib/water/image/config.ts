@@ -1,23 +1,28 @@
 // lib/water/image/config.ts
-// The image water: the owner's own picture is the water (29 Nov 2026).
+// The image water: the owner's own pictures are the water (29 Nov 2026).
 //
 // The owner: "Use the actual images themselves that I gave you ... when it's
 // still listening, it should be still ... when it's talking, it should have
-// some motion with the waves in the water, kinda spilling from it ... when
-// it's thinking, it's got its own animation, like which you've already done."
+// some motion with the waves in the water, kinda spilling from it". Then, the
+// same day: Thinking must be "the original shader from the images", all 16
+// of them, "frame for frame, second for second", and the talking ball "a
+// little more wobbly ... the edges ... look very still, almost like 2D. We
+// need to make it look 3D, realistic sphere."
 //
 // So Listening is keyframe 01 of the handoff exactly (public/water/plate,
 // built by scripts/water_plate.py), with the exact logo where the picture
-// drew its own. Speaking moves that same picture: the ball breathes and
-// wobbles like a liquid with the voice, waves run over it and bend the light
-// inside, the picture's light lines shimmer, and water spills from the rim.
-// Thinking hands over to lib/water's renderer, unchanged.
+// drew its own. Thinking is the sixteen keyframes themselves (public/water/seq,
+// built by scripts/water_sequence.py), each shown at its own second, one
+// moving onto the next (timeline.ts). Speaking moves whichever picture shows:
+// the ball's rim wobbles in its own 2, 3 and 4 lobed modes while its middle
+// stays (as a water ball does), its front swells and settles like a lens,
+// waves run over it and bend the light inside, and water spills from the rim.
 //
 // Units as in lib/water: lengths in R (the ball's radius), seconds, radians,
 // colours sRGB 0..1 (the picture is sRGB; this water works on it directly).
 
 export const IMAGE = {
-  /** The same framing as lib/water (WATER.scene.viewSpan): the two waters line up for the change to Thinking. */
+  /** The same framing as lib/water (WATER.scene.viewSpan) and its stills: +-1.55 R across the canvas. */
   viewSpan: 3.1,
 
   logo: {
@@ -65,13 +70,28 @@ export const IMAGE = {
     /**
      * The ball's own wobble: a water ball's shape modes (2, 3 and 4 lobes)
      * as damped springs a syllable kicks. Frequency (Hz), damping ratio, the
-     * kick per unit syllable (R/s) and how fast each mode's axis drifts (rad/s).
+     * kick per unit syllable (R/s) and how fast each mode's axis drifts
+     * (rad/s). Each moves the rim by its height and the inside by rho^(n+1)
+     * of it (a water ball's surface modes seen from the front), so the edge
+     * wobbles while the middle, and the logo, stay. The kicks were 0.11,
+     * 0.11 and 0.085 until the owner asked for a more wobbly, 3D edge.
      */
     modes: [
-      { lobes: 2, hz: 1.35, damping: 0.16, kick: 0.11, drift: 0.32 },
-      { lobes: 3, hz: 2.5, damping: 0.2, kick: 0.11, drift: -0.45 },
-      { lobes: 4, hz: 3.9, damping: 0.24, kick: 0.085, drift: 0.6 },
+      { lobes: 2, hz: 1.35, damping: 0.16, kick: 0.26, drift: 0.32 },
+      { lobes: 3, hz: 2.5, damping: 0.2, kick: 0.3, drift: -0.45 },
+      { lobes: 4, hz: 3.9, damping: 0.24, kick: 0.28, drift: 0.6 },
     ],
+    /**
+     * The front of the ball swells toward the viewer and settles with each
+     * syllable (a spring: Hz, damping, kick R/s) and a little with the phrase:
+     * the water inside magnifies like a lens (by this much of R at its
+     * strongest, half way out), while the logo, which sits in it, does not.
+     */
+    lens: { hz: 1.7, damping: 0.22, kick: 0.5, slow: 0.03 },
+    /** The modes tilt the front surface: its slope bends the picture inside (most near the rim) and moves the glints. */
+    modeTilt: 0.9,
+    /** Where the rim bulges it curves more and catches more light: brighter by this much per unit curvature change. */
+    rimLight: 0.55,
 
     /**
      * Waves over the surface, as heights (R): long ones with the phrase,
@@ -138,21 +158,41 @@ export const IMAGE = {
     low: 0.6,
   },
 
-  /** The change to and from Thinking (seconds after the request). The picture churns as it hands over. */
-  change: {
-    toThinking: { churn: [0, 0.6] as const, fade: [0.12, 0.6] as const },
-    /** lib/water calms over 1.2 s (beads home by 1.1 s); the picture comes back as it does. */
-    fromThinking: { fade: [0.55, 1.15] as const, churn: [0.55, 1.4] as const },
-    /** How far the interior twists at full churn (rad) and how much its currents grow (R). */
-    twist: 0.9,
-    churnFlow: 0.03,
+  /**
+   * Thinking: the owner's keyframes in turn (timeline.ts). Seconds per step:
+   * into Thinking 01 to 04, 04 to 05 and 05 to 06 (the film's 6, 7 and 8 s);
+   * the loop 06 to 13 (the film's two seconds each); leaving it, to 14 (two),
+   * 14 to 15 and 15 back to 01 (three each, the film's 24, 27 and 30 s);
+   * turning back to Thinking from 14 or 15; the film's 16 back to 01.
+   */
+  sequence: {
+    entry: [1, 1, 1] as const,
+    loop: 2,
+    leave: 2,
+    calm: 3,
+    settle: 3,
+    rethink: 2,
+    filmReturn: 3,
+    /** Each keyframe's water streams along its own lines at this speed (R/s at the flow's full strength). */
+    stream: 0.05,
     /**
-     * Where lib/water draws the logo, against the picture's: picture = scale x
-     * lib/water + shift (R), fitted on the two Listening stills (the logos
-     * overlap 0.62 as they are, 0.91 so). The picture's logo slides there in
-     * the first third of the change, so the two cross over as one logo.
+     * Between two keyframes the light and shade (mip level `lod`) cross over
+     * and the fine detail is kept at full strength (it would fade to 71% half
+     * way in a plain crossfade); `corr` is how alike the two keyframes' detail
+     * is once one has moved onto the other.
      */
-    logo: { scale: 1.014, shift: [-0.016, -0.004] as const },
+    lod: 3.5,
+    corr: 0.3,
+    /** Mip bias for the keyframes' plates (R is 247 texels; the talk screen shows it in 180 to 480 px). */
+    bias: -0.4,
+    /** Where water moves, the keyframe's shading round the logo stays: at most this much brighter or darker. */
+    shadeRatio: [0.4, 2.5] as const,
+    /**
+     * The water right round the logo (the pictures' dark, calmer pool) moves
+     * this much of the rest (full again 0.22 R from the logo's box): what lies
+     * under the logo in each keyframe is filled in, and should stay there.
+     */
+    calmCore: 0.3,
   },
 
   /**

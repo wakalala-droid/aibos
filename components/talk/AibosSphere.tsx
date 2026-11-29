@@ -2,16 +2,16 @@
 
 // components/talk/AibosSphere.tsx
 // The AI-BOS sphere: what the owner sees while they talk to AI-BOS. It is the
-// water sphere (components/water): since 29 Nov 2026 the owner's own picture
-// of the water with the exact AI-BOS logo inside it (lib/water/image), and
-// lib/water's living water for Thinking. On the full-screen talk
-// (TalkOverlay) it is the only thing on screen.
+// water sphere (components/water): since 29 Nov 2026 the owner's own sixteen
+// keyframes of the water with the exact AI-BOS logo inside them
+// (lib/water/image). On the full-screen talk (TalkOverlay) it is the only
+// thing on screen.
 //
 // It moves with the conversation, never on its own clock for show:
-//   listening / idle     the owner's picture, still: AI-BOS only listens
-//   speaking / briefing  the same water moving with AI-BOS's voice: it
-//                        breathes, waves run over it, water spills from it
-//   thinking             Thinking water: streams, crests and beads leaving and coming home
+//   listening / idle     keyframe 01, still: AI-BOS only listens
+//   speaking / briefing  the water moving with AI-BOS's voice: its rim wobbles,
+//                        its front swells, waves run over it, water spills from it
+//   thinking             the owner's keyframes in turn, each flowing into the next
 // With reduced motion it is one still picture per state.
 
 import { useCallback, useRef } from 'react';

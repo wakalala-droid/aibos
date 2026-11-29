@@ -6,6 +6,7 @@
 //   breathing      the ball swells with the phrase and each syllable
 //   wobble         the ball's shape modes (2, 3, 4 lobes) as damped springs
 //                  each syllable kicks: water's own jelly-like answer
+//   lens           the front swells toward the viewer and settles (a spring)
 //   rings          each syllable sends ripples from the front to the edge
 //   spill          drops gather on the rim (it bulges), leave and fall
 //                  (the rim springs back); drips form at the bottom; strong
@@ -69,6 +70,8 @@ export class Motion {
   level = 0;
 
   modes: Mode[] = [];
+  /** The front's swell (R, a spring each syllable kicks). */
+  lens = { x: 0, v: 0 };
   rings: Ring[] = [];
   bumps: Bump[] = [];
   drops: Drop[] = [];
@@ -88,6 +91,7 @@ export class Motion {
     this.t = 0; this.amount = 0; this.fast = 0; this.slow = 0; this.level = 0; this.speaking = false;
     this.rand = generator(IMAGE.spill.seed);
     this.modes = IMAGE.speak.modes.map((m, i) => ({ x: 0, v: 0, phi: 0.7 + i * 1.9 }));
+    this.lens = { x: 0, v: 0 };
     this.rings = []; this.bumps = []; this.drops = []; this.gathers = []; this.bursts = [];
     this.armed = true; this.peak = 0; this.lastOnset = -1e9; this.nextDrip = 0; this.syllables = 0;
   }
@@ -116,10 +120,16 @@ export class Motion {
     return B.slow * this.slow + B.fast * this.fast;
   }
 
+  /** How far the front swells (R at its strongest, half way out). */
+  swell(): number {
+    return this.lens.x + IMAGE.speak.lens.slow * this.slow;
+  }
+
   /** Is anything still moving? (When not, the picture is drawn exactly still.) */
   active(): boolean {
     if (this.speaking || this.amount > 1e-3 || this.fast > 1e-3 || this.slow > 1e-3) return true;
     if (this.rings.length || this.bumps.length || this.drops.length || this.gathers.length || this.bursts.length) return true;
+    if (Math.abs(this.lens.x) > 2e-5 || Math.abs(this.lens.v) > 2e-4) return true;
     return this.modes.some((m) => Math.abs(m.x) > 2e-5 || Math.abs(m.v) > 2e-4);
   }
 
@@ -127,6 +137,7 @@ export class Motion {
   settle() {
     this.amount = 0; this.fast = 0; this.slow = 0;
     for (const m of this.modes) { m.x = 0; m.v = 0; }
+    this.lens.x = 0; this.lens.v = 0;
     this.rings = []; this.bumps = []; this.drops = []; this.gathers = []; this.bursts = [];
   }
 
@@ -174,6 +185,10 @@ export class Motion {
       m.x += m.v * dt;
       m.phi += c.drift * dt;
     });
+    const L = S.lens;
+    const wl = TAU * L.hz;
+    this.lens.v += (-2 * L.damping * wl * this.lens.v - wl * wl * this.lens.x) * dt;
+    this.lens.x += this.lens.v * dt;
 
     for (const r of this.rings) r.age += dt;
     this.rings = this.rings.filter((r) => r.age < S.rings.life);
@@ -228,6 +243,7 @@ export class Motion {
       const sign = this.rand() < 0.5 ? -1 : 1;
       this.modes[i].v += sign * c.kick * s * (0.6 + 0.4 * this.rand());
     });
+    this.lens.v += S.lens.kick * s * (0.6 + 0.4 * this.rand());
     const chance = clamp01((s - D.from) / (1 - D.from)) * D.chance;
     if (this.rand() < chance) this.gather(0, s);
     else if (s > D.from && this.rand() < IMAGE.burst.alone) this.burst(this.rand() * TAU - Math.PI, 0.7 * s);
