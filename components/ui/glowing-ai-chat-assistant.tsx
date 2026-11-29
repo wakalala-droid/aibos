@@ -8,11 +8,13 @@
 // Since 28 Nov 2026 AI-BOS is one (owner: "the sphere could be part of the AI
 // assistant ... it could be one thing"). The AI-BOS sphere
 // (components/guide/GuideSphere.tsx) took the place of this panel's round
-// button: tap the sphere to talk, tap Chat in its bubble (or Ctrl K, or Ask in
-// the header) to type here. A question the sphere is asked out loud comes into
-// this same conversation, so what was said can be read here after. The
-// panel's Talk button starts the sphere; the earlier Talk (the browser's own
-// speech, below) is only the fallback where the live sphere cannot run.
+// button: tap the sphere to talk (full screen since 29 Nov 2026), or Ask
+// AI-BOS in the menu (or Ask in the header's search) to type here. A question
+// the sphere is asked out loud comes into this same conversation, so what was
+// said can be read here after; a panel that was open when the talk began is
+// open again when it ends. The panel's Talk button starts the sphere; the
+// earlier Talk (the browser's own speech, below) is only the fallback where
+// the live talk cannot run, and it is full screen too.
 //
 // This is the SAME assistant as the embedded AI CFO panel (chat/AICFOChat): the
 // conversation is shared via AiAssistantProvider. Long-press any
@@ -31,6 +33,7 @@ import RichText from '@/components/chat/RichText';
 import { useTalkMode, type TalkPhase } from '@/lib/useTalkMode';
 import { TALK_EVENT, startTalk as talkToSphere } from '@/lib/talkEvent';
 import TalkOverlay from '@/components/talk/TalkOverlay';
+import type { SpherePhase } from '@/components/talk/AibosSphere';
 
 // The sphere's size (GuideSphere SIZE): the panel opens just above it.
 const SPHERE = 56;
@@ -42,6 +45,12 @@ const TALK_WORDS: Record<Exclude<TalkPhase, 'off'>, string> = {
   thinking: 'Thinking…',
   resting: 'Waiting for you',
 };
+
+/** An answer as one plain paragraph, for a screen reader. */
+function plain(text: string, cap = 400): string {
+  const flat = text.replace(/[*_#>`|]/g, '').replace(/\[(.*?)\]\(.*?\)/g, '$1').replace(/\s+/g, ' ').trim();
+  return flat.length > cap ? `${flat.slice(0, cap).replace(/\s\S*$/, '')}…` : flat;
+}
 
 // ── Minimal stroke icons (2px, per visual_language_system.md) ────────────────
 const Icon = {
@@ -94,20 +103,30 @@ export function FloatingAiAssistant() {
   const recognitionRef = useRef<any>(null);
 
   // ── The earlier Talk: the browser's own speech ─────────────────────────────
-  // Only where the live sphere cannot run (an old browser, no minutes left,
-  // Google resting): the sphere hands over with TALK_EVENT (lib/talkEvent.ts).
+  // Only where the live talk cannot run (an old browser, no minutes left,
+  // Google resting): the sphere hands over with TALK_EVENT (lib/talkEvent.ts),
+  // and why shows under the sphere for a few seconds. It opens this panel
+  // behind its full screen, so the conversation is here when it ends.
   const talk = useTalkMode({ messages, loading, sendMessage, pushAssistant, setSuggestions });
   const { start: talkStart, stop: talkStop } = talk;
   const talking = talk.phase !== 'off';
-  const startBrowserTalk = useCallback(() => {
+  const [talkWhy, setTalkWhy] = useState<string | null>(null);
+  const startBrowserTalk = useCallback((why: string | null) => {
     recognitionRef.current?.stop();
     setOpen(true);
+    setTalkWhy(why);
     talkStart();
   }, [setOpen, talkStart]);
   useEffect(() => {
-    window.addEventListener(TALK_EVENT, startBrowserTalk);
-    return () => window.removeEventListener(TALK_EVENT, startBrowserTalk);
+    const onTalk = (e: Event) => startBrowserTalk((e as CustomEvent<{ why?: string | null } | null>).detail?.why ?? null);
+    window.addEventListener(TALK_EVENT, onTalk);
+    return () => window.removeEventListener(TALK_EVENT, onTalk);
   }, [startBrowserTalk]);
+  useEffect(() => {
+    if (!talkWhy) return;
+    const t = setTimeout(() => setTalkWhy(null), 8000);
+    return () => clearTimeout(t);
+  }, [talkWhy]);
   // Closing the panel ends the conversation.
   useEffect(() => { if (!open && talking) talkStop(); }, [open, talking, talkStop]);
   // Jobs asked for while talking are logged as spoken. Only a change here is
@@ -144,10 +163,11 @@ export function FloatingAiAssistant() {
     if (open) setTimeout(() => { if (!document.querySelector('.talk-overlay')) inputRef.current?.focus(); }, 120);
   }, [open]);
 
-  // Escape closes the panel (accessibility_system.md KEYBOARD RULE).
+  // Escape closes the panel (accessibility_system.md KEYBOARD RULE), unless the
+  // full-screen talk over it took the key to end itself.
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) setOpen(false); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, setOpen]);
@@ -188,19 +208,27 @@ export function FloatingAiAssistant() {
   };
 
   const hasUserMsg = messages.some((m) => m.role === 'user');
-  // While talking, the sphere reads along: AI-BOS's latest answer and a job
-  // from it that waits for a yes, so it can be tapped as well as said.
+  // While talking the full screen shows only the sphere; a screen reader hears
+  // what AI-BOS is doing and its latest answer. A job that waits for a yes is
+  // answered out loud, or here in the conversation once the talk ends.
   const lastAnswer = [...messages].reverse().find((m) => m.role === 'assistant');
-  const lastJob = lastAnswer?.actions?.find((j) => j.status === 'waiting') ?? null;
+  const heardWords = talk.heard && talk.heard !== '…' ? talk.heard : '';
+  const talkLive = talk.phase === 'off' ? ''
+    : talk.phase === 'listening' ? (heardWords ? `You said: ${heardWords}` : TALK_WORDS.listening)
+    : talk.phase === 'speaking' && lastAnswer?.content ? plain(lastAnswer.content)
+    : TALK_WORDS[talk.phase];
+  const canTapSphere = talk.phase === 'speaking' || talk.phase === 'briefing' || talk.phase === 'resting';
 
   return (
     <>
     {talking && (
-      <TalkOverlay phase={talk.phase as Exclude<TalkPhase, 'off'>} heard={talk.heard} answer={lastAnswer?.content ?? null}
-        error={talk.error}
-        job={lastJob} busy={loading} onAnswer={answerAction}
-        onInterrupt={talk.interrupt} onEnd={talk.stop}
-        onType={() => { talk.stop(); setOpen(true); setTimeout(() => inputRef.current?.focus(), 120); }} />
+      <TalkOverlay
+        phase={talk.phase === 'resting' ? 'idle' : talk.phase as SpherePhase}
+        pulse={talk.heard}
+        live={talkLive}
+        hint={talk.phase === 'resting' ? (talk.error ?? 'I did not catch anything. Tap the sphere and speak.') : talkWhy}
+        onSphere={canTapSphere ? talk.interrupt : null}
+        onEnd={talk.stop} />
     )}
     <div className="ai-fab-wrap" style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 900, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 14, pointerEvents: 'none' }}>
       {/* ── Panel ──────────────────────────────────────────────────────────── */}
@@ -233,7 +261,7 @@ export function FloatingAiAssistant() {
               </div>
               <button type="button" onClick={talking ? talk.stop : () => talkToSphere()} className="pill"
                 aria-pressed={talking}
-                title={talking ? 'Stop talking' : 'Talk to AI-BOS out loud: the sphere listens, shows you round and does the job'}
+                title={talking ? 'Stop talking' : 'Talk to AI-BOS out loud, full screen: it listens, shows you round and does the job'}
                 style={talking ? { background: 'var(--text-1)', color: 'var(--bg-card)' } : undefined}>
                 {Icon.mic}<span>{talking ? 'End' : 'Talk'}</span>
               </button>

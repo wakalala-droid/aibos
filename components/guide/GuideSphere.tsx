@@ -5,34 +5,43 @@
 // 2026). It sits where the chat button used to, bottom right, and the owner
 // can put it anywhere.
 //
-//  * Tap it and talk. AI-BOS answers out loud in real time (Google's Live API,
-//    lib/guide/live.ts), reads what is on the screen (lib/guide/screen.ts),
-//    points at things, and does things when asked: opens pages, taps, types
-//    (lib/guide/act.ts). Taps that pay, send, delete, buy or sign out wait
-//    for the owner's yes.
+//  * Tap it and talk, full screen (owner, 29 Nov 2026: "the assistant should
+//    float there ... click it ... the full dialogue where it's just the
+//    sphere, the water sphere, and only the animation itself"). Every Talk in
+//    the app opens the same full screen (components/talk/TalkOverlay.tsx):
+//    the water sphere alone, End in the corner. Nothing opens beside the
+//    sphere while it talks.
+//  * AI-BOS answers out loud in real time (Google's Live API, lib/guide/live.ts),
+//    reads what is on the screen (lib/guide/screen.ts), points at things and
+//    does things when asked: opens pages, taps, types (lib/guide/act.ts).
+//    Taps that pay, send, delete, buy or sign out wait for the owner's yes.
+//    To show something on the page the full screen steps aside and the small
+//    sphere glides over and rings it; it stays on the page (the owner asked
+//    to see it) until they tap the sphere for the full screen again.
 //  * It is the same AI-BOS as the chat: questions about the books, why AI-BOS
 //    works something out the way it does, and jobs on the books (record a
 //    sale, an invoice, a reminder) go into the chat's conversation
 //    (useAiAssistant().ask), so the answer, the lookups and the yes cards are
-//    the chat's own. "Chat" in the bubble opens that conversation to read or
-//    type.
+//    the chat's own. A chat that was open when the talk began opens again
+//    when it ends.
 //  * Waiting, it helps: a hello the first time; the spoken report the first
 //    time the app is opened each day when the owner has turned it on (and,
 //    once, an offer to turn it on); and with tips on, a short offer to show
-//    them round a page they rest on and have not seen before.
-//  * Where the live guide cannot run (an old browser, no minutes, Google
-//    resting) a tap opens the chat, and Talk buttons fall back to the earlier
-//    Talk.
+//    them round a page they rest on and have not seen before (that talk
+//    starts on the page, since it is about the page).
+//  * Where the live talk cannot run (an old browser, no minutes, Google
+//    resting) the earlier Talk takes over, full screen as well.
 //
 // Accessible as a guide must be: one button with its name; Alt G starts and
-// ends a talk from anywhere; the arrow keys move it while it has focus;
-// everything AI-BOS says is written in the bubble as it speaks (a live
-// region); "Type" works without a microphone; with less motion asked for, it
-// moves without gliding.
+// ends a talk from anywhere, Escape ends it; the arrow keys move the sphere
+// while it has focus; everything AI-BOS says is read to a screen reader as it
+// speaks (a live region); with no microphone a box to type in comes up under
+// the sphere; with less motion asked for, it moves without gliding.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import AibosSphere from '@/components/talk/AibosSphere';
+import TalkOverlay from '@/components/talk/TalkOverlay';
 import { ApiError, endLiveSession, startLiveSession } from '@/lib/api';
 import { useAiAssistant, jobLine } from '@/lib/aiAssistant';
 import { useAuth } from '@/hooks/useAuth';
@@ -54,6 +63,8 @@ const IDLE_MS = 30_000;                      // resting this long on a new page 
 type Pos = { x: number; y: number };
 type Ring = { top: number; left: number; width: number; height: number };
 type Offer = 'hint' | 'report' | 'invite' | 'tip';
+/** Where a talk is: the full screen, or the page while AI-BOS shows something on it. */
+type View = 'full' | 'page';
 
 const WORDS: Record<GuidePhase, string> = {
   connecting: 'Starting', listening: 'Listening', speaking: 'Speaking', thinking: 'Working on it', ended: 'AI-BOS',
@@ -105,13 +116,11 @@ export default function GuideSphere() {
   const prefs = usePrefs();
   const [pos, setPos] = useState<Pos | null>(null);
   const [phase, setPhase] = useState<GuidePhase>('ended');
+  const [view, setView] = useState<View>('full');
   const [said, setSaid] = useState('');
   const [heard, setHeard] = useState('');
   const [note, setNote] = useState<string | null>(null);
-  const [offerTalk, setOfferTalk] = useState(false);
-  const [muted, setMuted] = useState(false);
   const [noMic, setNoMic] = useState(false);
-  const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState('');
   const [ring, setRing] = useState<Ring | null>(null);
   const [pointing, setPointing] = useState('');
@@ -122,6 +131,10 @@ export default function GuideSphere() {
 
   const live = useRef<LiveGuide | null>(null);
   const session = useRef<string | null>(null);
+  const starting = useRef(false);                      // between the tap and the live session
+  const cancelled = useRef(false);                     // ended before the session came
+  const viewRef = useRef<View>('full');
+  const chatWas = useRef(false);                       // the chat was open when the talk began
   const home = useRef<Pos | null>(null);              // where the owner put it, to go back to
   const ringEl = useRef<Element | null>(null);
   const drag = useRef<{ dx: number; dy: number; moved: boolean; id: number } | null>(null);
@@ -137,6 +150,8 @@ export default function GuideSphere() {
   const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
   const fullName = (typeof meta.full_name === 'string' && meta.full_name) || (typeof meta.name === 'string' && meta.name) || '';
   const firstName = fullName.trim().split(/\s+/)[0] || '';
+
+  const show = useCallback((v: View) => { viewRef.current = v; setView(v); }, []);
 
   // Where it sits: where the owner left it, or where the chat button was.
   useEffect(() => {
@@ -163,7 +178,7 @@ export default function GuideSphere() {
       // Never over a window that has the owner's attention (What's new, a confirm).
       const modal = () => !!document.querySelector('[role=dialog][aria-modal=true]');
       for (let i = 0; i < 240 && !gone && modal(); i += 1) await pause(500);
-      if (gone || live.current || modal()) return;
+      if (gone || live.current || starting.current || modal()) return;
       const p = getPrefs();
       if (!read(HINT_KEY)) { setOffer('hint'); return; }
       if (p.spoken_report && read(DAY_KEY) !== today()) { write(DAY_KEY, today()); setOffer('report'); return; }
@@ -182,7 +197,7 @@ export default function GuideSphere() {
     if (seen.includes(page.path)) return;
     let t: ReturnType<typeof setTimeout>;
     const arm = () => { clearTimeout(t); t = setTimeout(() => {
-      if (live.current || document.querySelector('[role=dialog][aria-modal=true]')) return;
+      if (live.current || starting.current || document.querySelector('[role=dialog][aria-modal=true]')) return;
       setOffer((o) => o ?? 'tip');
     }, IDLE_MS); };
     const events = ['pointerdown', 'keydown', 'scroll', 'input'] as const;
@@ -223,6 +238,17 @@ export default function GuideSphere() {
     return () => { cancelAnimationFrame(raf); clearTimeout(off); };
   }, [pointSeq]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /**
+   * AI-BOS is about to show something on the page: the full screen gives way
+   * and the small sphere points. The talk stays on the page (the owner asked
+   * to see it) until they tap the sphere for the full screen again.
+   */
+  const toPage = useCallback(async () => {
+    if (viewRef.current === 'page') return;
+    show('page');
+    await pause(80); // the page is drawn again before the sphere measures it
+  }, [show]);
+
   /** Glide beside an element and ring it. */
   const showAt = useCallback(async (el: Element) => {
     const r0 = el.getBoundingClientRect();
@@ -252,15 +278,17 @@ export default function GuideSphere() {
     const el = target(id);
     if (!el) return `There is no ${id} on screen now. Call read_screen again.`;
     const name = nameOf(el);
+    await toPage();
     await showAt(el);
     setPointing(name);
     return `Pointing at "${name || id}". It is ringed on screen.`;
-  }, [showAt]);
+  }, [showAt, toPage]);
 
   const goTo = useCallback(async (page: string): Promise<string> => {
     const path = String(page || '').trim().split(/[?#]/)[0];
     const known = PAGES.find((p) => p.path === path);
     if (!known) return `There is no page ${path}. The pages are: ${PAGES.map((p) => p.path).join(', ')}.`;
+    await toPage();
     setDoing(`Opening ${known.label}`);
     if (pathRef.current !== path) router.push(path);
     // Let the page arrive and draw before reading it.
@@ -268,25 +296,25 @@ export default function GuideSphere() {
     while (pathRef.current !== path && Date.now() - t0 < 6000) await pause(150);
     await pause(900);
     return `Now on ${known.label}. ${readScreen(known.label)}`;
-  }, [router]);
+  }, [router, toPage]);
 
   const click = useCallback(async (id: string, confirmed: boolean): Promise<string> => {
     const el = target(id);
-    if (el) { await showAt(el); setPointing(nameOf(el)); }
+    if (el) { await toPage(); await showAt(el); setPointing(nameOf(el)); }
     const r = tap(id, confirmed);
     if (!r.ok) return r.said;
-    setDoing(r.said.replace(/^Tapped/, 'Tapped'));
+    setDoing(r.said);
     await pause(700);
     return `${r.said} The screen now:\n${readScreen(pageLabel(pathRef.current))}`;
-  }, [showAt]);
+  }, [showAt, toPage]);
 
   const type = useCallback(async (id: string, text: string): Promise<string> => {
     const el = target(id);
-    if (el) { await showAt(el); setPointing(nameOf(el)); }
+    if (el) { await toPage(); await showAt(el); setPointing(nameOf(el)); }
     const r = typeInto(id, text);
     if (r.ok) setDoing(r.said);
     return r.said;
-  }, [showAt]);
+  }, [showAt, toPage]);
 
   // The one AI-BOS: the question or job goes into the chat's conversation.
   const askAibos = useCallback(async (request: string): Promise<string> => {
@@ -331,38 +359,53 @@ export default function GuideSphere() {
     if (home.current) { setGliding(!still()); setPos(clamp(home.current)); }
   }, []);
 
-  /** Where the live guide cannot run: the chat (a tap) or the earlier Talk (a Talk button). */
-  const fallBack = useCallback((why: string, via: 'tap' | 'talk') => {
-    setPhase('ended');
-    if (via === 'talk') { startBrowserTalk(); return; }
-    setNote(why);
-    setOfferTalk(true);
-    chatRef.current.setOpen(true);
-  }, []);
+  /** A talk is over: the full screen is ready for next time and a chat that was open comes back. */
+  const wrapUp = useCallback(() => {
+    setNoMic(false);
+    show('full');
+    if (chatWas.current) { chatWas.current = false; chatRef.current.setOpen(true); }
+  }, [show]);
 
-  const start = useCallback(async (mode: GuideMode = 'guide', via: 'tap' | 'talk' = 'tap', opening?: string) => {
-    if (live.current) return;
+  /** Where the live talk cannot run: the earlier Talk, full screen as well, saying why for a moment. */
+  const fallBack = useCallback((why: string) => {
+    starting.current = false;
+    setPhase('ended');
+    show('full');
+    // The earlier Talk opens the chat behind its own full screen, so it is there after.
+    chatWas.current = false;
+    startBrowserTalk(why);
+  }, [show]);
+
+  const start = useCallback(async (mode: GuideMode = 'guide', opening?: string, from: View = 'full') => {
+    if (live.current || starting.current) return;
     setOffer(null);
     setNote(null);
-    setOfferTalk(false);
     setSaid('');
     setHeard('');
-    setMuted(false);
+    setTyped('');
     setNoMic(false);
     if (!navigator.mediaDevices?.getUserMedia || typeof WebSocket === 'undefined' || typeof AudioWorkletNode === 'undefined') {
-      fallBack('This browser cannot talk live. Chrome or Edge can. You can type to AI-BOS here.', via);
+      fallBack('This browser cannot talk live, so AI-BOS is using the browser\'s own voice. Chrome or Edge can talk live.');
       return;
     }
+    starting.current = true;
+    cancelled.current = false;
+    chatWas.current = chatRef.current.open;
     chatRef.current.setOpen(false);
+    show(from);
     setPhase('connecting');
     home.current = posRef.current;
     let s;
     try {
       s = await startLiveSession(firstName);
     } catch (e) {
-      fallBack(e instanceof ApiError ? `${e.message} You can type to AI-BOS here.` : 'AI-BOS could not start talking just now. You can type to it here.', via);
+      if (cancelled.current) return;
+      fallBack(e instanceof ApiError ? `${e.message} For now AI-BOS is using the browser's own voice.` : 'AI-BOS could not start talking live just now, so it is using the browser\'s own voice.');
       return;
     }
+    starting.current = false;
+    // Ended while it was starting: hand the reserved time straight back.
+    if (cancelled.current) { void endLiveSession(s.session_id, { seconds: 0, error: null }).catch(() => {}); return; }
     session.current = s.session_id;
     const label = pageLabel(pathRef.current);
     const first = mode === 'report'
@@ -381,8 +424,8 @@ export default function GuideSphere() {
         live.current = null;
         session.current = null;
         chatRef.current.setTalking(false);
-        setTyping(false);
         backHome();
+        wrapUp();
         if (why) setNote(why);
         if (id) {
           void endLiveSession(id, { seconds: g.seconds, usage, error: why })
@@ -399,35 +442,48 @@ export default function GuideSphere() {
     try {
       const hears = await g.start();
       if (!hears) {
-        // No microphone (refused, or none): carry on by typing; AI-BOS still speaks.
-        setMuted(true);
+        // No microphone (refused, or none): carry on by typing on the full
+        // screen; AI-BOS still speaks.
         setNoMic(true);
-        setTyping(true);
+        show('full');
       }
     } catch {
       g.finish('AI-BOS could not start talking on this device.');
     }
-  }, [backHome, onTool, fallBack, firstName]);
+  }, [backHome, onTool, fallBack, firstName, show, wrapUp]);
 
-  const end = useCallback(() => { live.current?.finish(null); }, []);
+  const end = useCallback(() => {
+    if (live.current) { live.current.finish(null); return; }
+    if (!starting.current) return;
+    // Ended while it was still starting.
+    cancelled.current = true;
+    starting.current = false;
+    setPhase('ended');
+    backHome();
+    wrapUp();
+  }, [backHome, wrapUp]);
 
-  // Every "Talk to AI-BOS" in the app comes here (lib/talkEvent.ts).
+  // Every "Talk to AI-BOS" in the app comes here (lib/talkEvent.ts). Mid-talk
+  // it brings the full screen back.
   useEffect(() => {
     const onGuide = (e: Event) => {
       const mode = ((e as CustomEvent<{ mode?: GuideMode }>).detail?.mode) ?? 'guide';
-      if (!live.current) void start(mode, 'talk');
+      if (live.current || starting.current) show('full');
+      else void start(mode);
     };
     window.addEventListener(GUIDE_EVENT, onGuide);
     return () => window.removeEventListener(GUIDE_EVENT, onGuide);
-  }, [start]);
+  }, [start, show]);
 
-  // Alt G from anywhere; Escape ends a talk.
+  // Alt G from anywhere; Escape ends a talk (the full screen takes Escape
+  // itself, so this is for a talk out on the page).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'g') {
         e.preventDefault();
-        if (live.current) end(); else void start();
-      } else if (e.key === 'Escape' && live.current && !chatRef.current.open && !document.querySelector('[role=dialog][aria-modal=true]')) {
+        if (live.current || starting.current) end(); else void start();
+      } else if (e.key === 'Escape' && !e.defaultPrevented && (live.current || starting.current)
+        && !chatRef.current.open && !document.querySelector('[role=dialog][aria-modal=true]')) {
         // With the chat open, Escape closes the chat first (its own key).
         end();
       }
@@ -446,7 +502,7 @@ export default function GuideSphere() {
 
   useEffect(() => {
     if (!note || on) return;
-    const t = setTimeout(() => { setNote(null); setOfferTalk(false); }, 12000);
+    const t = setTimeout(() => setNote(null), 12000);
     return () => clearTimeout(t);
   }, [note, on]);
 
@@ -480,8 +536,8 @@ export default function GuideSphere() {
   };
   const onClick = () => {
     if (dragged.current) return;
-    if (live.current) { end(); return; }
-    if (chat.open) { chat.setOpen(false); return; }
+    // Mid-talk, out on the page: the sphere brings the full screen back (End is there).
+    if (live.current || starting.current) { show('full'); return; }
     if (offer) dismiss(offer === 'report' ? null : offer);
     void start();
   };
@@ -499,6 +555,7 @@ export default function GuideSphere() {
   };
 
   const sphere = phase === 'speaking' ? 'speaking' : phase === 'listening' ? 'listening' : phase === 'thinking' || phase === 'connecting' ? 'thinking' : 'idle';
+  const full = on && view === 'full';
   // The bubble opens beside the sphere on the side with room; on a narrow
   // screen with no room either side it sits above or below it, kept on screen.
   const vw = window.innerWidth;
@@ -512,113 +569,113 @@ export default function GuideSphere() {
   const bubbleStyle: React.CSSProperties = beside
     ? { left: bx, [above ? 'bottom' : 'top']: above ? vh - pos.y - SIZE : pos.y }
     : { left: bx, [above ? 'bottom' : 'top']: above ? vh - pos.y + 10 : pos.y + SIZE + 10 };
-  // Never over the open chat: the chat is the same conversation, written out.
-  const showBubble = !chat.open && (on || !!note || !!offer);
+  // Only while it waits (an offer, a note): a talk never opens the bubble, and
+  // never over the open chat (the chat is the same conversation, written out).
+  const showBubble = !on && !chat.open && (!!note || !!offer);
   const status = doing || (pointing && phase !== 'connecting' ? `Pointing at ${pointing}` : '');
+  const readOut = [status, said].filter(Boolean).join('. ');
   const tipPage = pageOf(pathname);
 
   return (
-    <div data-guide-ui="" className="guide-layer">
-      {ring && (
-        <div className={`guide-ring${still() ? ' is-still' : ''}`} aria-hidden="true"
-          style={{ top: ring.top - 6, left: ring.left - 6, width: ring.width + 12, height: ring.height + 12 }} />
-      )}
+    <>
+      <div data-guide-ui="" className="guide-layer">
+        {ring && (
+          <div className={`guide-ring${still() ? ' is-still' : ''}`} aria-hidden="true"
+            style={{ top: ring.top - 6, left: ring.left - 6, width: ring.width + 12, height: ring.height + 12 }} />
+        )}
 
-      <button
-        type="button"
-        className={`guide-orb${on ? ' is-on' : ''}${gliding ? ' is-gliding' : ''}${on && muted ? ' is-muted' : ''}`}
-        style={{ left: pos.x, top: pos.y, width: SIZE, height: SIZE }}
-        aria-label={on ? 'End the talk with AI-BOS (Alt G)' : chat.open ? 'Close the chat with AI-BOS' : 'AI-BOS: tap to talk. It can show you round, answer anything and do jobs for you (Alt G). Arrow keys move it.'}
-        aria-pressed={on}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-        onPointerCancel={() => { drag.current = null; }}
-        onClick={onClick} onKeyDown={onKeyDown}
-        onTransitionEnd={() => setGliding(false)}
-      >
-        <AibosSphere size={SIZE} phase={sphere} pulse={said.length} still={!on || still()} />
-      </button>
+        <button
+          type="button"
+          className={`guide-orb${on ? ' is-on' : ''}${gliding ? ' is-gliding' : ''}${on && noMic ? ' is-muted' : ''}`}
+          style={{ left: pos.x, top: pos.y, width: SIZE, height: SIZE }}
+          aria-label={on
+            ? 'AI-BOS is talking with you: tap for the full screen. Alt G or Escape ends the talk.'
+            : 'AI-BOS: tap to talk. It can show you round, answer anything and do jobs for you (Alt G). Arrow keys move it.'}
+          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+          onPointerCancel={() => { drag.current = null; }}
+          onClick={onClick} onKeyDown={onKeyDown}
+          onTransitionEnd={() => setGliding(false)}
+        >
+          {/* Live only while it talks out on the page: behind the full screen it
+              rests as a picture, so only one sphere draws water at a time. */}
+          <AibosSphere size={SIZE} phase={sphere} pulse={heard} still={!on || full || still()} />
+        </button>
 
-      {showBubble && (
-        <div className="guide-bubble" style={bubbleStyle} role="region" aria-label="AI-BOS">
-          {on ? (
-            <>
-              <p className="guide-phase">{noMic && phase === 'listening' ? 'Type your reply' : muted && !noMic ? 'Microphone off' : WORDS[phase]}{status ? ` · ${status}` : ''}</p>
-              <p className="guide-said" aria-live="polite">{said || (phase === 'connecting' ? 'Waking up…' : ' ')}</p>
-              {/* What they said or typed; with no microphone, until they type, how to talk out loud. */}
-              {heard ? <p className="guide-heard">You: {heard}</p>
-                : noMic ? <p className="guide-heard">Microphone off: type to AI-BOS. To talk out loud, allow the microphone for this site.</p> : null}
-              {typing ? (
-                <form className="guide-type" onSubmit={(e) => { e.preventDefault(); const t = typed.trim(); if (t) { live.current?.sendText(t); setHeard(t); setTyped(''); } }}>
-                  <label htmlFor="guide-typed" className="sr-only">Type to AI-BOS</label>
-                  <input id="guide-typed" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ask or tell AI-BOS anything" autoFocus />
-                  <button type="submit" className="pill pill-primary">Send</button>
-                </form>
-              ) : null}
-              <div className="guide-acts">
-                {!noMic && (
-                  <button type="button" className="pill pill-quiet" onClick={() => { const m = !muted; setMuted(m); live.current?.setMuted(m); }}>
-                    {muted ? 'Microphone on' : 'Mute'}
-                  </button>
-                )}
-                <button type="button" className="pill pill-quiet" onClick={() => setTyping((t) => !t)}>{typing ? 'Hide typing' : 'Type'}</button>
-                <button type="button" className="pill pill-quiet" onClick={() => chat.setOpen(true)}>Chat</button>
-                <button type="button" className="pill" onClick={end}>End</button>
-              </div>
-            </>
-          ) : note ? (
-            <>
-              <p className="guide-said" role="status">{note}</p>
-              <div className="guide-acts">
-                {offerTalk && <button type="button" className="pill pill-primary" onClick={() => { setNote(null); setOfferTalk(false); startBrowserTalk(); }}>Talk instead</button>}
-                <button type="button" className="pill pill-quiet" onClick={() => { setNote(null); setOfferTalk(false); }}>Close</button>
-              </div>
-            </>
-          ) : offer === 'report' ? (
-            <>
-              <p className="guide-phase">Your spoken report</p>
-              <p className="guide-said">{partOfDay()}{firstName ? `, ${firstName}` : ''}. Got a moment? I can tell you how the business is looking and what I suggest next.</p>
-              <div className="guide-acts">
-                <button type="button" className="pill pill-primary" onClick={() => { setOffer(null); void start('report'); }}>Yes, tell me</button>
-                <button type="button" className="pill pill-quiet" onClick={() => setOffer(null)}>Not now</button>
-              </div>
-            </>
-          ) : offer === 'invite' ? (
-            <>
-              <p className="guide-phase">New: the spoken report</p>
-              <p className="guide-said">I can tell you out loud how your business is doing, and what I suggest, each time you open AI-BOS. Want that?</p>
-              <div className="guide-acts">
-                <button type="button" className="pill pill-primary" onClick={() => {
-                  dismiss('invite');
-                  void savePrefs({ spoken_report: true }).then((n) => setNote(n ?? 'Done. I will offer it when you first open AI-BOS each day. Change it in Settings.'));
-                }}>Turn it on</button>
-                <button type="button" className="pill pill-quiet" onClick={() => { dismiss('invite'); void start('report'); }}>Tell me now</button>
-                <button type="button" className="pill pill-quiet" onClick={() => dismiss('invite')}>No thanks</button>
-              </div>
-            </>
-          ) : offer === 'tip' && tipPage ? (
-            <>
-              <p className="guide-phase">{tipPage.label}</p>
-              <p className="guide-said">{tipPage.note.split(/(?<=\.)\s/)[0]} Want me to show you round?</p>
-              <div className="guide-acts">
-                <button type="button" className="pill pill-primary" onClick={() => {
-                  dismiss('tip');
-                  void start('guide', 'tap', `(The user is on the ${tipPage.label} page and said yes to being shown round it. Read the screen, then point at the two or three most useful things one by one, saying what each does in a sentence. Then ask what they would like to do here.)`);
-                }}>Show me</button>
-                <button type="button" className="pill pill-quiet" onClick={() => dismiss('tip')}>Not now</button>
-              </div>
-            </>
-          ) : offer === 'hint' ? (
-            <>
-              <p className="guide-phase">Hello, I am AI-BOS</p>
-              <p className="guide-said">Tap me and talk. I can show you round, answer anything about your business or this app, and do jobs for you. Drag me anywhere.</p>
-              <div className="guide-acts">
-                <button type="button" className="pill pill-primary" onClick={() => { dismiss('hint'); void start(); }}>Talk now</button>
-                <button type="button" className="pill pill-quiet" onClick={() => dismiss('hint')}>Got it</button>
-              </div>
-            </>
-          ) : null}
-        </div>
+        {/* Out on the page, what AI-BOS says is still read to a screen reader. */}
+        {on && !full && <p className="sr-only" aria-live="polite">{readOut}</p>}
+
+        {showBubble && (
+          <div className="guide-bubble" style={bubbleStyle} role="region" aria-label="AI-BOS">
+            {note ? (
+              <>
+                <p className="guide-said" role="status">{note}</p>
+                <div className="guide-acts">
+                  <button type="button" className="pill pill-quiet" onClick={() => setNote(null)}>Close</button>
+                </div>
+              </>
+            ) : offer === 'report' ? (
+              <>
+                <p className="guide-phase">Your spoken report</p>
+                <p className="guide-said">{partOfDay()}{firstName ? `, ${firstName}` : ''}. Got a moment? I can tell you how the business is looking and what I suggest next.</p>
+                <div className="guide-acts">
+                  <button type="button" className="pill pill-primary" onClick={() => { setOffer(null); void start('report'); }}>Yes, tell me</button>
+                  <button type="button" className="pill pill-quiet" onClick={() => setOffer(null)}>Not now</button>
+                </div>
+              </>
+            ) : offer === 'invite' ? (
+              <>
+                <p className="guide-phase">New: the spoken report</p>
+                <p className="guide-said">I can tell you out loud how your business is doing, and what I suggest, each time you open AI-BOS. Want that?</p>
+                <div className="guide-acts">
+                  <button type="button" className="pill pill-primary" onClick={() => {
+                    dismiss('invite');
+                    void savePrefs({ spoken_report: true }).then((n) => setNote(n ?? 'Done. I will offer it when you first open AI-BOS each day. Change it in Settings.'));
+                  }}>Turn it on</button>
+                  <button type="button" className="pill pill-quiet" onClick={() => { dismiss('invite'); void start('report'); }}>Tell me now</button>
+                  <button type="button" className="pill pill-quiet" onClick={() => dismiss('invite')}>No thanks</button>
+                </div>
+              </>
+            ) : offer === 'tip' && tipPage ? (
+              <>
+                <p className="guide-phase">{tipPage.label}</p>
+                <p className="guide-said">{tipPage.note.split(/(?<=\.)\s/)[0]} Want me to show you round?</p>
+                <div className="guide-acts">
+                  <button type="button" className="pill pill-primary" onClick={() => {
+                    dismiss('tip');
+                    // Showing round a page happens on the page, so this talk starts there.
+                    void start('guide', `(The user is on the ${tipPage.label} page and said yes to being shown round it. Read the screen, then point at the two or three most useful things one by one, saying what each does in a sentence. Then ask what they would like to do here.)`, 'page');
+                  }}>Show me</button>
+                  <button type="button" className="pill pill-quiet" onClick={() => dismiss('tip')}>Not now</button>
+                </div>
+              </>
+            ) : offer === 'hint' ? (
+              <>
+                <p className="guide-phase">Hello, I am AI-BOS</p>
+                <p className="guide-said">Tap me and talk. I can show you round, answer anything about your business or this app, and do jobs for you. Drag me anywhere.</p>
+                <div className="guide-acts">
+                  <button type="button" className="pill pill-primary" onClick={() => { dismiss('hint'); void start(); }}>Talk now</button>
+                  <button type="button" className="pill pill-quiet" onClick={() => dismiss('hint')}>Got it</button>
+                </div>
+              </>
+            ) : null}
+          </div>
+        )}
+      </div>
+
+      {/* The talk, full screen: the water sphere alone (components/talk/TalkOverlay.tsx). */}
+      {full && (
+        <TalkOverlay phase={sphere} pulse={heard} live={readOut || WORDS[phase]}
+          hint={noMic ? 'Your microphone is off, so type to AI-BOS. To talk out loud, allow the microphone for this site.' : null}
+          onEnd={end}>
+          {noMic && (
+            <form className="talk-type" onSubmit={(e) => { e.preventDefault(); const t = typed.trim(); if (t) { live.current?.sendText(t); setHeard(t); setTyped(''); } }}>
+              <label htmlFor="guide-typed" className="sr-only">Type to AI-BOS</label>
+              <input id="guide-typed" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ask or tell AI-BOS anything" autoFocus />
+              <button type="submit" className="pill pill-primary">Send</button>
+            </form>
+          )}
+        </TalkOverlay>
       )}
-    </div>
+    </>
   );
 }

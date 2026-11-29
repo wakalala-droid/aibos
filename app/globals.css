@@ -1787,7 +1787,6 @@ a.bento:focus-visible, button.bento:focus-visible { outline: 2px solid var(--cya
 
 /* ── Talking to AI-BOS: the sphere, full screen (components/talk) ──────────── */
 .aibos-sphere { position: relative; flex-shrink: 0; }
-.aibos-sphere-bars { position: absolute; left: 0; top: 0; display: block; }
 /* The water's canvas is 1.25 times the box, centred on it, so the beads have room. */
 .aibos-sphere > .aibos-sphere-water { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 /* The living water sphere (components/water): two renderer stills under the live canvas. */
@@ -1833,23 +1832,36 @@ a.bento:focus-visible, button.bento:focus-visible { outline: 2px solid var(--cya
 .ws-table thead th { font-size: var(--fs-caps); font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-3); }
 .ws-table tbody th { font-weight: 600; color: var(--text-1); }
 .ws-table td { color: var(--text-2); }
+/* Talking to AI-BOS, full screen (components/talk/TalkOverlay.tsx): since
+   29 Nov 2026 the water sphere alone on the brief's midnight navy, the same
+   #03121D the renderer's studio uses (lib/water/config.ts), so the water looks
+   exactly as designed; End is the only control. */
 .talk-overlay {
-  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px 16px;
-  background: radial-gradient(ellipse 60% 50% at 50% 45%, rgba(29,78,216,0.22), transparent 70%), #050b18;
-  color: #fff; overflow-y: auto; animation: talk-in 0.24s ease-out both;
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 72px 16px;
+  background: #03121D; color: #fff; overflow-y: auto; animation: talk-in 0.24s ease-out both;
 }
 @keyframes talk-in { from { opacity: 0; } }
-.talk-overlay-body { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; max-width: 960px; }
-.talk-phase { margin: 8px 0 0; font-size: var(--fs-h2); font-weight: 600; letter-spacing: -0.01em; color: #fff; }
-.talk-caption { margin: 0; max-width: 620px; min-height: 3em; text-align: center; font-size: 17px; line-height: 1.55; color: rgba(226,232,240,0.85); }
-.talk-job { width: min(440px, 100%); }
-.talk-job .ai-job { width: auto; }
-.talk-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
-.talk-acts .pill { min-height: 44px; min-width: 112px; justify-content: center; }
-/* The sphere is the button: tap it to talk over AI-BOS or wake it from a rest. */
-.talk-sphere-btn { padding: 0; border: 0; background: none; color: inherit; border-radius: 50%; cursor: pointer; }
-.talk-sphere-btn:disabled { cursor: default; }
+.talk-overlay-body { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; max-width: 440px; }
+.talk-sphere { position: relative; }
+/* Over the sphere where it can be tapped (the earlier Talk: talk over AI-BOS or wake it). */
+.talk-sphere-btn { position: absolute; inset: 0; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
 .talk-sphere-btn:focus-visible { outline: 2px solid var(--brand-fill); outline-offset: 4px; }
+.talk-end {
+  position: fixed; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right));
+  width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.16); background: transparent; color: rgba(226, 232, 240, 0.78); cursor: pointer;
+}
+.talk-end:hover { color: #fff; border-color: rgba(255, 255, 255, 0.34); }
+.talk-end:focus-visible { outline: 2px solid var(--brand-fill); outline-offset: 3px; }
+/* Words only when the owner has to do something. */
+.talk-hint { margin: 0; text-align: center; font-size: var(--fs-body); line-height: 1.5; color: rgba(226, 232, 240, 0.8); }
+.talk-type { display: flex; gap: 8px; width: 100%; }
+.talk-type input {
+  flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; font-size: var(--fs-body); color: #fff;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: var(--radius-md);
+}
+.talk-type input::placeholder { color: rgba(226, 232, 240, 0.55); }
+.talk-type .pill { min-height: 44px; }
 
 @media (prefers-reduced-motion: reduce) {
   .scene-spark { display: none; }

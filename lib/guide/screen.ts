@@ -72,9 +72,11 @@ export function readScreen(pageLabel?: string): string {
   const title = pageLabel || document.title.replace(/\s*·\s*AI-BOS.*$/, '');
   lines.push(`Page: ${title} (${location.pathname})`);
   lines.push(`Screen: ${window.innerWidth} by ${window.innerHeight}${window.innerWidth < 768 ? ', a phone' : ''}; scrolled ${Math.round(window.scrollY)} px down of ${Math.round(document.documentElement.scrollHeight)}.`);
-  const dialog = document.querySelector('[role=dialog][aria-modal=true], [role=alertdialog]');
-  const root: ParentNode = dialog && !inGuide(dialog) ? dialog : document;
-  if (dialog && !inGuide(dialog)) lines.push(`A window is open over the page: ${nameOf(dialog) || 'untitled'}.`);
+  // A window over the page, never the talk's own full screen (it is AI-BOS
+  // itself; the page under it is what the owner means).
+  const dialog = [...document.querySelectorAll('[role=dialog][aria-modal=true], [role=alertdialog]')].find((d) => !inGuide(d)) ?? null;
+  const root: ParentNode = dialog ?? document;
+  if (dialog) lines.push(`A window is open over the page: ${nameOf(dialog) || 'untitled'}.`);
 
   const heads = [...root.querySelectorAll('h1, h2, h3, .bento-title, .eyebrow')]
     .filter((h) => !inGuide(h) && visible(h)).map((h) => words(h.textContent, 60)).filter(Boolean);

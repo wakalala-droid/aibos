@@ -6,11 +6,11 @@ The AI-BOS sphere as real water: a WebGL 2 renderer with the exact AI-BOS logo i
 
 | Place | Size | What it shows |
 | --- | --- | --- |
-| Talk screen (`components/talk/TalkOverlay.tsx`) | 300 px box (220 px on a phone), voice bars either side | Live water: Listening while AI-BOS listens or speaks, Thinking while it thinks |
-| Guide sphere (`components/guide/GuideSphere.tsx`) | 56 px on a navy disc | The emblem still while it rests, live water while the owner talks to it |
+| Talk screen (`components/talk/TalkOverlay.tsx`) | 300 px box (220 px on a phone or a short window), alone on the brief's #03121D with only End | Live water: Listening while AI-BOS listens or speaks, Thinking while it thinks. Every talk opens it: the sphere, Home's Talk, the team scene, the chat's Talk |
+| Guide sphere (`components/guide/GuideSphere.tsx`) | 56 px on a navy disc | The emblem still while it rests and behind the full screen; live water while AI-BOS shows something on the page during a talk |
 | Team scene (`components/team/TeamScene.tsx`) | 56 px | The emblem still |
 
-All three go through `components/talk/AibosSphere.tsx`, which keeps its old props (`size`, `phase`, `pulse`, `bars`, `width`, `still`, `label`) and draws `components/water/WaterSphere.tsx` at 1.25 times its box, centred, so the water is 0.8 of the box (as the old glass was) and every bead lands inside the canvas. Phases map to the two water states: `thinking` is Thinking, everything else is Listening. While AI-BOS speaks, its voice feeds the water's input level; each word heard gives a short stir.
+Only one sphere draws water at a time: behind the full screen the guide sphere is a picture. All three go through `components/talk/AibosSphere.tsx` (props `size`, `phase`, `pulse`, `still`, `label`; the voice bars either side went on 29 Nov 2026), which draws `components/water/WaterSphere.tsx` at 1.25 times its box, centred, so the water is 0.8 of the box (as the old glass was) and every bead lands inside the canvas. Phases map to the two water states: `thinking` is Thinking, everything else is Listening. While AI-BOS speaks, its voice feeds the water's input level; each word heard gives a short stir.
 
 ## Using it
 
