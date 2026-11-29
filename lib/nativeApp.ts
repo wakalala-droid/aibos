@@ -22,8 +22,8 @@
 export const ANDROID_APP = {
   package: 'website.aibos.app',
   apk: '/download/AIBOS.apk',
-  /** aibos-android release build-2 (versionCode 2), 4,143,298 bytes. */
-  version: '1.0.2',
+  /** aibos-android release build-3 (versionCode 3, the app named AI-BOS), 4,143,302 bytes. */
+  version: '1.0.3',
   size: '4.1 MB',
 } as const;
 
