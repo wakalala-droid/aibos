@@ -12,6 +12,7 @@ import InsightCard from '@/components/ui/InsightCard';
 import EmptyState from '@/components/ui/EmptyState';
 import PageHeader from '@/components/ui/PageHeader';
 import DataTable, { type DataTableColumn } from '@/components/ui/DataTable';
+import Link from 'next/link';
 
 // The scale since the UI/UX audit of October 2026 (Part E): nothing in a
 // sentence under 18px, spaced capitals 16px. Values live in globals.css.
@@ -64,6 +65,7 @@ export default function DesignGalleryPage() {
         eyebrow="Admin · Design System"
         title="Component gallery"
         subtitle="The canonical primitives with seeded data. New surfaces must compose these: if it isn't here, question it."
+        actions={<Link href="/admin/design/water-sphere" className="pill">The water sphere</Link>}
       />
 
       <Specimen title="Type scale: 7 sizes, nothing else">

@@ -1,0 +1,462 @@
+{
+  "schema": "aibos-water-sphere-reference-timeline",
+  "version": "1.0",
+  "duration_seconds": 30,
+  "sequence_is_seamless_loop": false,
+  "image_role": "independently_generated_visual_keyframe_references",
+  "images_are_rendered_video_frames": false,
+  "images_are_pbr_texture_maps": false,
+  "paths_relative_to": "animation/",
+  "guide": "ANIMATION_30S_GUIDE.md",
+  "main_brief": "../AIBOS_WATER_SPHERE_CLAUDE_DESIGN.md",
+  "source_logo": "../references/aibos-logo-original.png",
+  "source_thinking_reference": "../references/thinking-water-reference.jpg",
+  "current_comparison": "../concepts/01-listening-and-thinking-revised.png",
+  "timing_precedence": "The 3-second entry and exit override the main brief's faster interface transitions only for this 30-second demonstration.",
+  "stages": [
+    {
+      "name": "listening",
+      "start_seconds": 0,
+      "end_seconds": 5
+    },
+    {
+      "name": "build_to_thinking",
+      "start_seconds": 5,
+      "end_seconds": 8
+    },
+    {
+      "name": "thinking",
+      "start_seconds": 8,
+      "end_seconds": 24,
+      "cycle_seconds": 4,
+      "cycle_count": 4
+    },
+    {
+      "name": "settle_to_listening",
+      "start_seconds": 24,
+      "end_seconds": 27
+    },
+    {
+      "name": "listening_finish",
+      "start_seconds": 27,
+      "end_seconds": 30
+    }
+  ],
+  "continuous_phase": {
+    "listening_radians": "2 * PI * time_seconds / 8",
+    "thinking_radians": "2 * PI * (time_seconds - 8) / 4",
+    "thinking_cycles_mod_1": "(((time_seconds - 8) / 4) % 1 + 1) % 1",
+    "phase_functions_must_be_periodic": true,
+    "reset_phase_at_state_change": false,
+    "repeated_phase_reference_images_may_vary": true,
+    "repeat_contract": "The actual seeded renderer state at 8, 12, 16, and 20 seconds matches; at 24 seconds the visible state matches immediately before the exit event. Reference-image differences must not create resets.",
+    "fully_thinking_contract": {
+      "interval_seconds": [
+        8,
+        24
+      ],
+      "listening_field_weight": 0,
+      "all_visible_animation_uses": "four-second Thinking phase or integer harmonics",
+      "includes": [
+        "broad surface",
+        "medium folds",
+        "fine normals",
+        "crests",
+        "droplets",
+        "body drift",
+        "any animated light or post-processing contribution"
+      ],
+      "flow_speed_mix_semantics": "Blend fixed-clock Listening and Thinking field contributions. Do not multiply or integrate thinking_phase by flow_speed_mix."
+    }
+  },
+  "locked_parameters": {
+    "water_ior": 1.333,
+    "camera": "fixed",
+    "logo": "exact original artwork; upright; fixed inside volume",
+    "lighting": "fixed",
+    "exposure": "fixed",
+    "body_shape": "intact spherical envelope"
+  },
+  "control_semantics": {
+    "value_range": [
+      0,
+      1
+    ],
+    "surface_zero": "Listening baseline; not zero displacement",
+    "surface_one": "Selected Thinking target",
+    "interpolation": "Smooth monotone interpolation without overshoot for surface controls. The emission schedule is disabled before 6.25 seconds, enabled at 6.25 seconds, and disabled at 24 seconds; these events override interpolation of emission_gate.",
+    "airborne_target": "Scheduling/review envelope only. A value of 1 is the normal steady-state airborne fraction, not the entire reusable pool. Exclude attached/submerged rest beads. Never opacity-fade or delete visible beads to match this number.",
+    "broad_amplitude_radius_fraction": {
+      "zero": 0.004,
+      "one": 0.035
+    },
+    "medium_amplitude_radius_fraction": {
+      "zero": 0.001,
+      "one": 0.012
+    },
+    "fine_geometry_amplitude_radius_fraction": {
+      "zero": 0.0004,
+      "one": 0.002
+    },
+    "crest_extension_radius_fraction": {
+      "zero": 0,
+      "one": 0.06
+    },
+    "combined_body_displacement_limit_radius_fraction": {
+      "zero": 0.01,
+      "one": 0.07
+    },
+    "flow_speed_mix": "Blend fixed-clock Listening and Thinking fields; 1 means only the four-second Thinking field. Never multiply or integrate thinking_phase by this control."
+  },
+  "particles": {
+    "large_review_pool_target": 160,
+    "qualitative_size_distribution": {
+      "tiny": 0.8,
+      "medium": 0.15,
+      "larger": 0.05
+    },
+    "sizes_are_design_targets_not_measured_data": true,
+    "emission_regions": [
+      "top",
+      "left",
+      "right",
+      "underside",
+      "front",
+      "back"
+    ],
+    "flow": "Tilted spherical vortex; lower-left to upper-right front sweep; wrap around back; descending return on opposite flank and underside.",
+    "randomness": "Fixed seeded locations, sizes, spacing, and phase; coherent shared current.",
+    "entry_rule": "Zero airborne at 5 seconds. No periodic-flight births before 6.25 seconds. From 6.25 seconds, honor every seeded periodic birth at the real surface without probabilistic skipping. At 8 seconds every visible flight was born at or after 6.25 seconds because airborne duration is at most 1.75 seconds; older beads are submerged. Thus the pool matches the continuing periodic schedule at 8 seconds.",
+    "exit_rule": "Stop new detachments at 24 seconds; keep existing beads visible until smooth reentry, complete by 27 seconds.",
+    "repeat_period_seconds": 4,
+    "airborne_duration_seconds_range": [
+      1.5,
+      1.75
+    ],
+    "attached_or_submerged_rest_seconds_range": [
+      2.25,
+      2.5
+    ],
+    "steady_airborne_fraction_of_evenly_staggered_pool_range": [
+      0.375,
+      0.4375
+    ],
+    "approximate_average_airborne_count_at_pool_160_range": [
+      60,
+      70
+    ],
+    "counts_are_average_design_targets": true,
+    "birth_phase_and_airborne_duration": "Fixed per bead and repeated every four seconds; no reseeding between cycles.",
+    "entry_only_cohorts": "Not required. If used, start after 5 seconds and visibly rejoin by 8 seconds; none persists into the periodic segment."
+  },
+  "export": {
+    "fps_options": [
+      30,
+      60
+    ],
+    "frame_count_at_30fps": 900,
+    "frame_count_at_60fps": 1800,
+    "sample_time": "frame_index / fps",
+    "end_endpoint_seconds": 30,
+    "end_endpoint_for_inspection_only": true
+  },
+  "keyframes": [
+    {
+      "index": 1,
+      "time_seconds": 0,
+      "image": "keyframes/01_00s_listening.png",
+      "state": "listening",
+      "thinking_phase_cycles": 0,
+      "controls": {
+        "surface_activity": 0,
+        "broad_wave_mix": 0,
+        "medium_fold_mix": 0,
+        "fine_ridge_mix": 0,
+        "crest_mix": 0,
+        "flow_speed_mix": 0,
+        "emission_gate": 0,
+        "airborne_target": 0
+      }
+    },
+    {
+      "index": 2,
+      "time_seconds": 3,
+      "image": "keyframes/02_03s_listening.png",
+      "state": "listening",
+      "thinking_phase_cycles": 0.75,
+      "controls": {
+        "surface_activity": 0,
+        "broad_wave_mix": 0,
+        "medium_fold_mix": 0,
+        "fine_ridge_mix": 0,
+        "crest_mix": 0,
+        "flow_speed_mix": 0,
+        "emission_gate": 0,
+        "airborne_target": 0
+      }
+    },
+    {
+      "index": 3,
+      "time_seconds": 5,
+      "image": "keyframes/03_05s_gather.png",
+      "state": "transition_to_thinking",
+      "thinking_phase_cycles": 0.25,
+      "controls": {
+        "surface_activity": 0,
+        "broad_wave_mix": 0,
+        "medium_fold_mix": 0,
+        "fine_ridge_mix": 0,
+        "crest_mix": 0,
+        "flow_speed_mix": 0,
+        "emission_gate": 0,
+        "airborne_target": 0
+      },
+      "event": "begin 3-second entry; visible surface initially continuous with listening"
+    },
+    {
+      "index": 4,
+      "time_seconds": 6,
+      "image": "keyframes/04_06s_ridges.png",
+      "state": "transition_to_thinking",
+      "thinking_phase_cycles": 0.5,
+      "controls": {
+        "surface_activity": 0.3,
+        "broad_wave_mix": 0.5,
+        "medium_fold_mix": 0.25,
+        "fine_ridge_mix": 0.12,
+        "crest_mix": 0.05,
+        "flow_speed_mix": 0.4,
+        "emission_gate": 0,
+        "airborne_target": 0
+      }
+    },
+    {
+      "index": 5,
+      "time_seconds": 7,
+      "image": "keyframes/05_07s_detach.png",
+      "state": "transition_to_thinking",
+      "thinking_phase_cycles": 0.75,
+      "controls": {
+        "surface_activity": 0.75,
+        "broad_wave_mix": 0.9,
+        "medium_fold_mix": 0.8,
+        "fine_ridge_mix": 0.75,
+        "crest_mix": 0.65,
+        "flow_speed_mix": 0.85,
+        "emission_gate": 1,
+        "airborne_target": 0.45
+      }
+    },
+    {
+      "index": 6,
+      "time_seconds": 8,
+      "image": "keyframes/06_08s_thinking.png",
+      "state": "thinking",
+      "thinking_phase_cycles": 0,
+      "controls": {
+        "surface_activity": 1,
+        "broad_wave_mix": 1,
+        "medium_fold_mix": 1,
+        "fine_ridge_mix": 1,
+        "crest_mix": 1,
+        "flow_speed_mix": 1,
+        "emission_gate": 1,
+        "airborne_target": 1
+      }
+    },
+    {
+      "index": 7,
+      "time_seconds": 10,
+      "image": "keyframes/07_10s_thinking.png",
+      "state": "thinking",
+      "thinking_phase_cycles": 0.5,
+      "controls": {
+        "surface_activity": 1,
+        "broad_wave_mix": 1,
+        "medium_fold_mix": 1,
+        "fine_ridge_mix": 1,
+        "crest_mix": 1,
+        "flow_speed_mix": 1,
+        "emission_gate": 1,
+        "airborne_target": 1
+      }
+    },
+    {
+      "index": 8,
+      "time_seconds": 12,
+      "image": "keyframes/08_12s_thinking.png",
+      "state": "thinking",
+      "thinking_phase_cycles": 0,
+      "controls": {
+        "surface_activity": 1,
+        "broad_wave_mix": 1,
+        "medium_fold_mix": 1,
+        "fine_ridge_mix": 1,
+        "crest_mix": 1,
+        "flow_speed_mix": 1,
+        "emission_gate": 1,
+        "airborne_target": 1
+      }
+    },
+    {
+      "index": 9,
+      "time_seconds": 14,
+      "image": "keyframes/09_14s_thinking.png",
+      "state": "thinking",
+      "thinking_phase_cycles": 0.5,
+      "controls": {
+        "surface_activity": 1,
+        "broad_wave_mix": 1,
+        "medium_fold_mix": 1,
+        "fine_ridge_mix": 1,
+        "crest_mix": 1,
+        "flow_speed_mix": 1,
+        "emission_gate": 1,
+        "airborne_target": 1
+      }
+    },
+    {
+      "index": 10,
+      "time_seconds": 16,
+      "image": "keyframes/10_16s_thinking.png",
+      "state": "thinking",
+      "thinking_phase_cycles": 0,
+      "controls": {
+        "surface_activity": 1,
+        "broad_wave_mix": 1,
+        "medium_fold_mix": 1,
+        "fine_ridge_mix": 1,
+        "crest_mix": 1,
+        "flow_speed_mix": 1,
+        "emission_gate": 1,
+        "airborne_target": 1
+      }
+    },
+    {
+      "index": 11,
+      "time_seconds": 18,
+      "image": "keyframes/11_18s_thinking.png",
+      "state": "thinking",
+      "thinking_phase_cycles": 0.5,
+      "controls": {
+        "surface_activity": 1,
+        "broad_wave_mix": 1,
+        "medium_fold_mix": 1,
+        "fine_ridge_mix": 1,
+        "crest_mix": 1,
+        "flow_speed_mix": 1,
+        "emission_gate": 1,
+        "airborne_target": 1
+      }
+    },
+    {
+      "index": 12,
+      "time_seconds": 20,
+      "image": "keyframes/12_20s_thinking.png",
+      "state": "thinking",
+      "thinking_phase_cycles": 0,
+      "controls": {
+        "surface_activity": 1,
+        "broad_wave_mix": 1,
+        "medium_fold_mix": 1,
+        "fine_ridge_mix": 1,
+        "crest_mix": 1,
+        "flow_speed_mix": 1,
+        "emission_gate": 1,
+        "airborne_target": 1
+      }
+    },
+    {
+      "index": 13,
+      "time_seconds": 22,
+      "image": "keyframes/13_22s_thinking.png",
+      "state": "thinking",
+      "thinking_phase_cycles": 0.5,
+      "controls": {
+        "surface_activity": 1,
+        "broad_wave_mix": 1,
+        "medium_fold_mix": 1,
+        "fine_ridge_mix": 1,
+        "crest_mix": 1,
+        "flow_speed_mix": 1,
+        "emission_gate": 1,
+        "airborne_target": 1
+      }
+    },
+    {
+      "index": 14,
+      "time_seconds": 24,
+      "image": "keyframes/14_24s_return.png",
+      "state": "transition_to_listening",
+      "thinking_phase_cycles": 0,
+      "controls": {
+        "surface_activity": 1,
+        "broad_wave_mix": 1,
+        "medium_fold_mix": 1,
+        "fine_ridge_mix": 1,
+        "crest_mix": 1,
+        "flow_speed_mix": 1,
+        "emission_gate": 0,
+        "airborne_target": 1
+      },
+      "event": "disable new detachments immediately; retain current visible surface and airborne beads"
+    },
+    {
+      "index": 15,
+      "time_seconds": 27,
+      "image": "keyframes/15_27s_settled.png",
+      "state": "listening",
+      "thinking_phase_cycles": 0.75,
+      "controls": {
+        "surface_activity": 0,
+        "broad_wave_mix": 0,
+        "medium_fold_mix": 0,
+        "fine_ridge_mix": 0,
+        "crest_mix": 0,
+        "flow_speed_mix": 0,
+        "emission_gate": 0,
+        "airborne_target": 0
+      },
+      "event": "all beads rejoined; calm listening restored"
+    },
+    {
+      "index": 16,
+      "time_seconds": 30,
+      "image": "keyframes/16_30s_listening.png",
+      "state": "listening",
+      "thinking_phase_cycles": 0.5,
+      "controls": {
+        "surface_activity": 0,
+        "broad_wave_mix": 0,
+        "medium_fold_mix": 0,
+        "fine_ridge_mix": 0,
+        "crest_mix": 0,
+        "flow_speed_mix": 0,
+        "emission_gate": 0,
+        "airborne_target": 0
+      }
+    }
+  ],
+  "schedule_events": [
+    {
+      "time_seconds": 5,
+      "event": "begin surface build; zero airborne droplets"
+    },
+    {
+      "time_seconds": 6.25,
+      "event": "enable every seeded periodic birth from its real attachment point"
+    },
+    {
+      "time_seconds": 8,
+      "event": "periodic population established; Listening field weight zero"
+    },
+    {
+      "time_seconds": 24,
+      "event": "disable new births; keep existing flights for smooth reentry"
+    },
+    {
+      "time_seconds": 27,
+      "event": "zero airborne droplets; Listening restored"
+    }
+  ]
+}
