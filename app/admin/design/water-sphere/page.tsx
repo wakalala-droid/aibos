@@ -2,8 +2,8 @@
 
 // /admin/design/water-sphere: the water sphere against the owner's own
 // pictures (docs/water-sphere/handoff): Listening is keyframe 01 itself,
-// Speaking moves it with the voice, and Thinking plays all sixteen keyframes
-// second for second (lib/water/image). Admin only by placement; no business data.
+// Speaking moves it with the voice, and Thinking turns a ball of the owner's
+// churning water in 3D (lib/water/image). Admin only by placement; no business data.
 
 import PageHeader from '@/components/ui/PageHeader';
 import PictureReview from '@/components/water/PictureReview';

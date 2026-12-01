@@ -3,15 +3,15 @@
 // components/water/WaterSphere.tsx
 // The AI-BOS water sphere as one element: the owner's own pictures are the
 // water (lib/water/image). Listening is keyframe 01 itself, still; Speaking
-// moves whichever picture shows with AI-BOS's voice (the rim wobbles, the
-// front swells, water spills); Thinking plays the owner's keyframes in turn,
-// each exact at its moment (01 to 06, the loop 06 to 13, back by 14 and 15).
+// moves it with AI-BOS's voice (the rim wobbles, the front swells, water
+// spills); Thinking turns a ball of the owner's churning water in 3D (six of
+// the keyframes wrapped round it), and it comes to rest on keyframe 01 again.
 //
 //   - The still picture shows at once (server HTML, no wait) and stays until
 //     the water has drawn its first frame, then fades out.
 //   - The renderer's code loads only when a live sphere mounts, so pages that
-//     show a still never download it; the Thinking keyframes load after the
-//     listening picture, in the order Thinking needs them.
+//     show a still never download it; the churning water loads after the
+//     listening picture.
 //   - still: one picture per state, no WebGL at all (a resting button).
 //   - Reduced motion: the same stills (Speaking shows the Listening picture).
 //   - No WebGL2, a failed start or a lost context: the stills.
@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import { WATER } from '@/lib/water/config';
 import type { ImageWater } from '@/lib/water/image/engine';
 
-/** What the sphere shows: the picture still, the picture speaking, or the keyframes thinking. */
+/** What the sphere shows: the picture still, the picture speaking, or the churning ball thinking. */
 export type SphereState = 'listening' | 'speaking' | 'thinking';
 
 export type WaterSphereProps = {
@@ -33,9 +33,7 @@ export type WaterSphereProps = {
   voice?: () => number;
   /** One still picture per state and no WebGL. */
   still?: boolean;
-  /** The owner's 30 s film instead of the states (the review page): loads all sixteen keyframes and plays from 0 s. */
-  film?: boolean;
-  /** The engine once it exists (null when it goes), for a host that drives the film. */
+  /** The engine once it exists (null when it goes), for a host that drives it (the review page holds the turn). */
   onEngine?: (engine: ImageWater | null) => void;
   label?: string;
   className?: string;
@@ -50,7 +48,7 @@ function prefersReduced(): boolean {
   return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 }
 
-export default function WaterSphere({ size, state, voice, still = false, film = false, onEngine, label, className }: WaterSphereProps) {
+export default function WaterSphere({ size, state, voice, still = false, onEngine, label, className }: WaterSphereProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<ImageWater | null>(null);
   const stateRef = useRef(state);
@@ -90,7 +88,6 @@ export default function WaterSphere({ size, state, voice, still = false, film = 
         if (!ImageWater.supported()) { setFailed(true); return; }
         made = new ImageWater(c, {
           emblem: sizeRef.current < WATER.smallSize,
-          film,
           onLost: () => setReady(false),
           onRestored: () => setReady(true),
         });
@@ -98,7 +95,6 @@ export default function WaterSphere({ size, state, voice, still = false, film = 
         made.setLevelSource(() => voiceRef.current?.() ?? 0);
         made.setSpeaking(stateRef.current === 'speaking');
         made.setThinking(stateRef.current === 'thinking');
-        if (film) made.setFilm(0, true);
         onEngineRef.current?.(made);
         // Ready once the water has drawn: its first frame runs in the next
         // animation frame, so two frames on it has. (A hidden tab draws
@@ -118,7 +114,7 @@ export default function WaterSphere({ size, state, voice, still = false, film = 
       onEngineRef.current?.(null);
       setReady(false);
     };
-  }, [live, small, film]);
+  }, [live, small]);
 
   useEffect(() => {
     engine.current?.setSpeaking(state === 'speaking');

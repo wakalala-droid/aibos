@@ -2,11 +2,11 @@
 
 The AI-BOS sphere as real water with the exact AI-BOS logo inside it, made of the owner's own pictures: the sixteen keyframes of the handoff brief (`AIBOS_WATER_SPHERE_HANDOFF.zip`, revision 1.2; a copy lives in `docs/water-sphere/handoff/` on the owner's machine). Review it at **/admin/design/water-sphere**.
 
-Since 29 Nov 2026 one renderer draws it, `lib/water/image`. The owner asked for "the actual images themselves that I gave you", then for "the original shader from the images ... all 16 of them ... frame for frame, second for second", and for the talking ball to be "a little more wobbly": its edges looked "very still, almost like 2D".
+Since 29 Nov 2026 one renderer draws it, `lib/water/image`. The owner asked for "the actual images themselves that I gave you", then for "the original shader from the images ... all 16 of them", and for the talking ball to be "a little more wobbly": its edges looked "very still, almost like 2D". The keyframes shown one after the other, each moving onto the next, were rejected outright the same day ("It's actually supposed to be a 3D ... render of water in that direction itself ... Use the very same textures from the images ... Make it as raspy as images"), so Thinking is a real ball turning in 3D, made of the pictures' own water. Never go back to playing the keyframes in turn.
 
 - **Listening** is keyframe 01 exactly, still.
-- **Speaking** moves whichever keyframe shows with AI-BOS's voice: the rim wobbles in a water ball's own 2, 3 and 4 lobed shapes while the middle stays, the front swells and settles like a lens, waves run over it and bend the picture inside, and water spills from the rim.
-- **Thinking** is the keyframes themselves, in turn, each flowing into the next.
+- **Speaking** moves keyframe 01 with AI-BOS's voice: the rim wobbles in a water ball's own 2, 3 and 4 lobed shapes while the middle stays, the front swells and settles like a lens, waves run over it and bend the picture inside, and water spills from the rim.
+- **Thinking** is a ball of the owner's churning water turning in 3D: six of the keyframes are its water, each facing the viewer once a turn, turning about the line their bright bands run round, lit as they are lit.
 
 The procedural water in `lib/water` (the files at its top level) drew Thinking until then. The app no longer runs it; it is kept as it was, at the end of this file.
 
@@ -14,7 +14,7 @@ The procedural water in `lib/water` (the files at its top level) drew Thinking u
 
 | Place | Size | What it shows |
 | --- | --- | --- |
-| Talk screen (`components/talk/TalkOverlay.tsx`) | 300 px box (220 px on a phone or a short window), alone on the brief's #03121D with only End | Live water: keyframe 01 still while AI-BOS listens, moving with its voice while it speaks, the keyframes in turn while it thinks. Every talk opens it: the sphere, Home's Talk, the team scene, the chat's Talk |
+| Talk screen (`components/talk/TalkOverlay.tsx`) | 300 px box (220 px on a phone or a short window), alone on the brief's #03121D with only End | Live water: keyframe 01 still while AI-BOS listens, moving with its voice while it speaks, the churning ball turning while it thinks. Every talk opens it: the sphere, Home's Talk, the team scene, the chat's Talk |
 | Guide sphere (`components/guide/GuideSphere.tsx`) | 56 px on a navy disc | The emblem still while it rests and behind the full screen; live water while AI-BOS shows something on the page during a talk |
 | Team scene (`components/team/TeamScene.tsx`) | 56 px | The emblem still |
 
@@ -27,8 +27,7 @@ import WaterSphere from '@/components/water/WaterSphere';
 
 <WaterSphere size={375} state="listening" />                    // keyframe 01, still
 <WaterSphere size={375} state="speaking" voice={() => level} />  // moving with the voice, 0..1 a frame
-<WaterSphere size={375} state="thinking" />                     // the keyframes in turn
-<WaterSphere size={360} state="thinking" film />                // the owner's 30 seconds, playing (review page)
+<WaterSphere size={375} state="thinking" />                     // the churning ball, turning
 <WaterSphere size={70} state="listening" still />               // a picture, no WebGL
 ```
 
@@ -44,13 +43,13 @@ The engine on its own (`lib/water/image/engine.ts`, one per canvas):
 ```ts
 const water = new ImageWater(canvas, { emblem: 'auto' });
 await water.load();                  // keyframe 01 and the exact logo: it draws now, the rest follows
-water.setThinking(true);             // the keyframes in turn, from wherever the water is
+water.setThinking(true);             // the ball starts turning; false: it comes to rest on keyframe 01
 water.setSpeaking(true);             // with setLevelSource(() => level), read once a frame
-water.setFilm(12.5, true);           // the 30 s film from 12.5 s, playing; setFilm(null) goes back to the states
+water.setTurn(144);                  // held, fully Thinking, turned 144 degrees (review page, stills); null lets it go
 water.setReduced(true);
 water.hold(true); water.frame(1 / 30);   // stills and video: step it by hand
 await water.snapshot();              // PNG of the frame just drawn (made with { preserve: true })
-water.stats();                       // fps, the keyframes it is between, plates loaded, renderer
+water.stats();                       // fps, the turn and the keyframe facing the viewer, what is loaded, renderer
 water.destroy();
 ```
 
@@ -60,35 +59,37 @@ Every setting is in `image/config.ts` (units: fractions of R, seconds, radians),
 
 | File | What it holds |
 | --- | --- |
-| `image/config.ts` | Every setting: the logo's glow, the lights, the voice's motion (shape modes, lens, waves, rings, ridges, spray, spills) and the keyframes' timing and blending |
-| `image/shaders.ts` | The water pass (the ball's shape, the waves, the keyframes' blend, ridges, rim light, the logo, glints, spray) and the drops |
-| `image/engine.ts` | WebGL 2 resources, loading in the order needed, the clock, pausing, context loss, stats and snapshots |
-| `image/timeline.ts` | Which two keyframes the water is between: the film second for second, and the app's steps into, round and out of Thinking |
+| `image/config.ts` | Every setting: the logo's glow, the lights, the voice's motion (shape modes, lens, waves, rings, ridges, spray, spills) and the turn (speed, coming in and to rest, the rims) |
+| `image/shaders.ts` | The water pass (the ball's shape, the waves, the churning ball, ridges, rim light, the logo, glints, spray) and the drops |
+| `image/engine.ts` | WebGL 2 resources, loading in the order needed, the clock and the turn, pausing, context loss, stats and snapshots |
 | `image/motion.ts` | The voice's motion: syllables and phrases, the shape modes and the lens as damped springs, rings, drops and spray, all seeded |
 | `image/plate.ts`, `public/water/plate/` | Keyframe 01 (Listening) and keyframe 05's ridges and beads. Built by `scripts/water_plate.py`: do not edit by hand |
-| `image/sequence.ts`, `public/water/seq/` | The sixteen keyframes' plates, how each lit the water round its logo (`shade.png`) and how each streams and moves onto the next (`flows.png`). Built by `scripts/water_sequence.py`: do not edit by hand |
+| `image/churn.ts`, `public/water/churn/` | The churning ball: its water round it (`material.webp`, a cube map), the light it is seen in (`light.png`), the pictures' colour scale and each picture's rim (`rims.webp`). Built by `scripts/water_material.py`: do not edit by hand |
 | `components/water/WaterSphere.tsx` | The React element |
-| `components/water/PictureReview.tsx` | The review page: the three states, the 30 seconds with a scrubber, the sixteen keyframes, small sizes, the stills |
+| `components/water/PictureReview.tsx` | The review page: the three states, Thinking turn by turn beside the keyframe facing the viewer, small sizes, the sixteen keyframes, the stills |
 | `public/water/` | The logo, four stills (`sphere-*.webp`), the reference images (`reference/`) |
 | `config.ts`, `shaders.ts`, `engine.ts`, `timeline.ts`, `timeline_30s.json`, `droplets.ts` | The procedural water (below). The app takes only the logo (its path and crops) and `smallSize` from `config.ts` |
 
 ## How the pictures become the water
 
-Python with numpy, scipy and Pillow (and PyTorch for the flows), from the `aibos` folder; about two minutes and twenty minutes on the owner's laptop:
+Python with numpy, scipy and Pillow, from the `aibos` folder; about two minutes and six minutes on the owner's laptop (the second keeps the logos it finds in `--cache`, which saves a few minutes the next time):
 
 ```
 python scripts/water_plate.py ../docs/water-sphere/handoff/animation/keyframes/01_00s_listening.png public/water/aibos-logo-original.png --detach ../docs/water-sphere/handoff/animation/keyframes/05_07s_detach.png
-python scripts/water_sequence.py ../docs/water-sphere/handoff/animation/keyframes public/water/aibos-logo-original.png
+python -I scripts/water_material.py ../docs/water-sphere/handoff/animation/keyframes public/water/aibos-logo-original.png [--preview <dir>] [--cache <file.npz>]
 ```
 
-- **One camera.** The generator kept the camera: every keyframe's ball sits on keyframe 01's rim circle (centre 620.5, 596.9; R 445.5 px), so every plate is the same square, 1.36 R each way round the ball.
-- **The logo.** Each keyframe's generated logo is found (the mark and the wordmark registered apart), lifted out, and the water under it filled in: calm keyframes with a smooth (harmonic) fill, churning ones by quilting the keyframe's own water into the hole, matched on its detail against the light, so the bands carry on under the logo. The picture's own light round the logo stays in the plate; the engine draws the exact artwork there, in the colour the picture gives it, with its glow.
-- **Outside the ball** each plate holds the picture's light over its backdrop as cover, so over the talk screen's navy it is the picture again, spray and beads too.
-- `public/water/seq/kf01.webp` to `kf16.webp`: 672 px, 100 to 210 KB each. Keyframe 01 itself is drawn from the 1024 px listening plate (`public/water/plate/listening.webp`, 317 KB).
-- `shade.png` (64 KB): how each churning keyframe lit the water round its logo (darker near it, so the logo reads), as a ratio to the light expected there.
-- `flows.png` (307 KB): each keyframe's own streaming, along its light lines round the brief's tilted vortex, and for each of the 28 pairs the water moves between, how the first keyframe's shapes move onto the second's (optical flow, measured halfway).
-
-At rest each plate is within 1.1 to 1.8/255 (mean) of its picture outside the logo, and the engine draws each plate to within 0.4/255 of an exact resample of it (99th percentile 1.1/255): at its own second each keyframe is that keyframe.
+- **One camera.** The generator kept the camera: every keyframe's ball sits on keyframe 01's rim circle (centre 620.5, 596.9; R 445.5 px). The churning ball is a little larger and lower (radius 1.063 R, its centre 0.051 R lower, measured from the pictures' own edges), so the ball swells to it as Thinking comes in.
+- **Listening and Speaking** draw keyframe 01 (`public/water/plate/listening.webp`, 1024 px, 317 KB, its logo lifted out and the water under it filled smoothly) and keyframe 05's fine wet ridges and beads.
+- **The churning water** is made of the six raspy churning keyframes (06 and 10 to 14; 07 to 09 are glassy, their mirror-like reflections belong to the camera, not the water):
+  - *The light* it is seen in (the bright rim, the dark pool round the logo, the soft fall-off) is the same in all of them, since the camera and the lights never moved: their median, blurred. It stays with the viewer while the water turns.
+  - *The colour* is one scale from navy through blue and cyan to white, set by brightness alone (it gives the pictures to 1 to 4% of their range), so the water is one number: its brightness over the light. Water carried into dimmer light stays blue, never grey.
+  - *The axis* the ball turns about is the line the pictures' bright bands run round, fitted to their ridges, (-0.41, 0.91, 0.04): the front streams from lower left to upper right, as in the pictures.
+  - *Round the ball*, unrolled about that axis, are four of them: 11 first (the Thinking still), then 12, 10 and 13, picked and ordered so the broad light carries on where one meets the next. Each faces the viewer once a turn and keeps its own fine water over its quarter of the ball; at its turn it fills the middle 71% of the ball's width, and there the ball is that picture (correlation 0.997 with keyframe 11 away from its logo; across the whole ball its brightness spread matches each picture's within 0.01 to 0.03). Where one gives way to the next the seam is cut where the two are most alike, through the dark gaps between strands, and only their broad light and shade (over 2 degrees) cross over, across 20 degrees. No two pictures' strands are ever blended: blending crossed them into a net.
+  - *Under each logo* (a quarter of the ball's face) the broad light is carried across from either side along the strands, and fine water is quilted in over it from tiles of all six pictures' own fine water, each as lively as the water round about and cut in along its own least visible seam (Efros and Freeman's image quilting), so it is as raspy as the rest.
+  - *The rims*: the six pictures' own lips, spray and beads, unrolled round the ball at about their own resolution. Inside the ball they fade in over its last 4.5%, so the ball's edge is the pictures' ragged edge.
+- `public/water/churn/`: `material.webp` (the water round the ball as a cube map, six faces of 768 texels, grey; 1.0 MB), `light.png` (13 KB), `rims.webp` (2048 x 792, 1.4 MB). `lib/water/image/churn.ts` says where everything is and holds the colour scale. All generated: never edit them by hand.
+- With `--preview <dir>` it also writes the ball at a few turns beside the pictures (`turns.jpg`), the ball unrolled, picture 11's strip with its logo filled, and the colour scale.
 
 ## What the states do
 
@@ -96,34 +97,22 @@ At rest each plate is within 1.1 to 1.8/255 (mean) of its picture outside the lo
 | --- | --- |
 | Listening | Nothing: keyframe 01 exactly, drawn once |
 | Speaking | The ball breathes with each phrase. Each syllable kicks its 2, 3 and 4 lobed shapes (damped springs): the rim wobbles, the inside by less the further in (a water ball's surface seen from the front), so the middle and the logo stay. The front swells toward the viewer and settles like a lens. The shapes tilt the surface, which bends the picture most near the rim and moves the glints, and the rim catches more light where it bulges. Waves run over the surface and bend the picture under them; each syllable sends a ring of keyframe 05's fine wet ridges from the front to the rim; drops gather on the rim and leave as keyframe 05's beads; spray is thrown out. It calms within about a second and a half of the voice stopping; once nothing moves the exact still is drawn and the loop stops |
-| Thinking | The keyframes in turn: 01 to 04, 05 and 06, a second each (the film's 6, 7 and 8 s), then 06 to 13 and back to 06, two seconds each, as long as it thinks. When it stops, the water finishes its step and goes to 14 (two seconds), 15 and 01 (three each). Thinking again on the way back turns it round (14 to 06, 15 to 04); an entry step no longer wanted runs backwards. AI-BOS speaks over whichever keyframe shows |
+| Thinking | A ball of the pictures' churning water turning in 3D about the line their bright bands run round, a turn every 12.6 s, each of its four pictures facing the viewer once a turn, one every 3.1 s. It gathers speed over 1.4 s as the churning water takes keyframe 01's ball from the rim inward (the spray leaves first, then the brightest strands form, as in the pictures) and the ball swells to the pictures' size; coming to rest, the middle calms first. The two are never shown at once. Round its edge each picture's own lips and spray rise and are flung out, the next rising as they go, every 1.8 s. When it stops it slows over 1.4 s and comes to rest with keyframe 01 exactly back in place. AI-BOS speaks over the turning ball. The logo stays still in the middle |
 
-Between two keyframes:
-
-- the first keyframe's shapes move onto the second's while each streams along its own lines (0.05 R a second);
-- their light and shade cross over (mip level 3.5) while the fine detail keeps its full strength (a plain crossfade would fade it to 71% halfway), so frames between keyframes are as crisp as the keyframes;
-- each keyframe's shading round the logo stays round the logo, and the dark pool round it moves 0.3 as much as the rest;
-- the logo stays where it is.
-
-The motion is stepped at 1/120 s from a seeded generator, so the same voice always moves the water the same way (stills and video too).
-
-## The 30 seconds
-
-`<WaterSphere film />` and `setFilm(t)` play the owner's own timeline: each keyframe exactly at its second (01 at 0 s, 02 at 3, 03 at 5, 04 at 6, 05 at 7, 06 at 8, then one every two seconds to 14 at 24, 15 at 27 and 16 at 30), the water moving from each to the next between them, then 16 back to 01 over 3 s so it loops (33 s).
-
-Checked 29 Nov 2026: frames at each keyframe's second, 720 px, against the keyframe resized to the same framing: mean 3.5 to 7.5/255 outside the logo, and the plate resized the same way scores the same, so all of it is the resizing.
+The motion is stepped at 1/120 s from a seeded generator, so the same voice always moves the water the same way (stills and video too). The handoff's 30-second film is no longer played (`film` and `setFilm` are gone): the keyframes are what the water is made of, never frames shown one after the other.
 
 ## Speed and loading
 
-29 Nov 2026, the owner's laptop (Intel HD Graphics 620, ANGLE Direct3D 11, the Claude desktop app's Chromium, the pane in the background). GPU time per frame, with a one-pixel read after each so the GPU finished it:
+1 Dec 2026, the owner's laptop (Intel HD Graphics 620, ANGLE Direct3D 11, the Claude desktop app's Chromium, the pane in the background). GPU time per frame while Thinking, turning, with a one-pixel read after each so the GPU finished it:
 
-| What | Canvas | Median | 90th percentile |
-| --- | --- | --- | --- |
-| The 30 s film | 720 px | 6.7 ms | 9.2 ms |
-| Speaking | 540 px | 7.4 ms | 12 ms |
-| Listening, Speaking and Thinking in turn (25 s) | 540 px | 5.3 ms | 7.6 ms |
+| Canvas | Median | 90th percentile |
+| --- | --- | --- |
+| 540 px | 3.2 ms | 7.6 ms |
+| 375 px (the talk screen's canvas) | 2.4 ms | 6.8 ms |
 
-Loading, in the order it is needed: keyframe 01 and the logo (it draws), keyframe 05's ridges and beads (Speaking), the flows and shading (370 KB), then keyframes 04 to 15 (2.1 MB in all), at low priority. Until a keyframe arrives Thinking waits on the one before. The review page's film loads all sixteen.
+The churning water is sampled four times a pixel (each over half the pixel) with anisotropic filtering, so its fine strands stay sharp without shimmering, and toward the rim it stays sharp along the edge.
+
+Loading, in the order it is needed: keyframe 01 and the logo (it draws), keyframe 05's ridges and beads (Speaking), then the churning water at low priority: `material.webp` (1.0 MB), `light.png` (13 KB) and `rims.webp` (1.4 MB). Until it has arrived, Thinking holds keyframe 01 still.
 
 ## The procedural water (`lib/water`, not in the app since 29 Nov 2026)
 

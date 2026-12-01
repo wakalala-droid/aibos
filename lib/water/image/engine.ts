@@ -3,26 +3,26 @@
 // exact logo inside it.
 //
 //   listening   keyframe 01 exactly, still (nothing is drawn after the first frame)
-//   speaking    whichever keyframe shows, moved by AI-BOS's voice: the rim wobbles
-//               in the ball's own modes while the middle stays, the front swells
-//               like a lens, waves ripple and bend the light inside and water
-//               spills from the rim (keyframe 05 gives the ridges, spray and beads)
-//   thinking    the owner's keyframes in turn (timeline.ts): 01 to 04, 05, 06,
-//               the loop 06 to 13, back to 01 by 14 and 15; each keyframe exact
-//               at its moment, one moving onto the next between them
-//   film        the owner's 30 s timeline itself, second for second (review, video)
+//   speaking    the water moved by AI-BOS's voice: the rim wobbles in the ball's
+//               own modes while the middle stays, the front swells like a lens,
+//               waves ripple and bend the light inside and water spills from the
+//               rim (keyframe 05 gives the ridges, spray and beads)
+//   thinking    a ball of the owner's churning water turning in 3D (churn.ts):
+//               the pictures' own water wrapped round it, turning about the axis
+//               their bright bands run round, in their light, which stays with
+//               the viewer; it starts turning and comes to rest with keyframe 01
+//               exactly in place
 //
 // One engine per canvas. It owns its clock, the voice's motion (motion.ts) and
-// the keyframe timeline; the host sets speaking, thinking and the voice level.
-// It pauses off screen and in a hidden tab, never steps more than 1/15 s, and
-// stops drawing altogether when nothing moves.
+// the turn; the host sets speaking, thinking and the voice level. It pauses off
+// screen and in a hidden tab, never steps more than 1/15 s, and stops drawing
+// altogether when nothing moves.
 
 import { WATER } from '../config';
 import { IMAGE } from './config';
 import { PLATE } from './plate';
-import { SEQUENCE } from './sequence';
+import { CHURN } from './churn';
 import { Motion } from './motion';
-import { APP_KEYS, FILM_LENGTH, KeyTimeline, morphCell } from './timeline';
 import { DROP_FS, DROP_VS, FULL_VS, PLATE_FS } from './shaders';
 
 export type ImageWaterOptions = {
@@ -32,8 +32,6 @@ export type ImageWaterOptions = {
   preserve?: boolean;
   /** A fixed pixel ratio (stills, export, tests); otherwise the screen's, capped. */
   dpr?: number;
-  /** Load all sixteen keyframes (the 30 s film on the review page and for video); the app needs 01 and 04..15. */
-  film?: boolean;
   onLost?: () => void;
   onRestored?: () => void;
 };
@@ -42,18 +40,20 @@ export type ImageWaterStats = {
   width: number; height: number; dpr: number; fps: number; frameMs: number; cpuMs: number;
   drawing: boolean; speaking: boolean; thinking: boolean; amount: number; voice: number;
   syllables: number; drops: number; rings: number; bumps: number;
-  /** The keyframes the water is between and how far (a = b: resting on one). */
-  a: number; b: number; s: number;
-  /** Keyframe plates on the GPU, of those this engine loads. */
-  keys: number; keysWanted: number;
-  film: number | null;
+  /** How much of the churning water shows (0: the listening picture), the ball's turn (degrees) and its speed (degrees a second). */
+  churn: number; turn: number; spin: number;
+  /** The keyframe facing the viewer at this turn (the nearest of CHURN.order). */
+  facing: number;
+  /** The churning water is on the GPU. */
+  churnReady: boolean;
   renderer: string;
 };
 
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
 
 const DROP_FLOATS = 8;
-const SHADE_ROWS = Math.ceil(SEQUENCE.keyframes.length / SEQUENCE.shade.cols);
+const TAU = Math.PI * 2;
+const RIM_BANDS = CHURN.rims.bands;
 
 function compile(gl: WebGL2RenderingContext, type: number, src: string, name: string) {
   const s = gl.createShader(type)!;
@@ -112,10 +112,22 @@ function halfVector(l: readonly number[]): [number, number, number] {
   return norm3([n[0], n[1], n[2] + 1]);
 }
 
+const AXIS = norm3(CHURN.axis);
+/** A turn by `a` radians about the churn's axis (right hand), column-major for uniformMatrix3fv. */
+function turnMatrix(a: number, out: Float32Array): Float32Array {
+  const [x, y, z] = AXIS;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const t = 1 - c;
+  out[0] = t * x * x + c; out[1] = t * x * y + s * z; out[2] = t * x * z - s * y;
+  out[3] = t * x * y - s * z; out[4] = t * y * y + c; out[5] = t * y * z + s * x;
+  out[6] = t * x * z + s * y; out[7] = t * y * z - s * x; out[8] = t * z * z + c;
+  return out;
+}
+
 export class ImageWater {
   readonly canvas: HTMLCanvasElement;
   readonly motion = new Motion();
-  readonly timeline = new KeyTimeline();
   private gl: WebGL2RenderingContext;
   private opts: ImageWaterOptions;
   private emblem: boolean;
@@ -128,32 +140,46 @@ export class ImageWater {
   private logoTex: WebGLTexture | null = null;
   private detachTex: WebGLTexture | null = null;
   private beadsTex: WebGLTexture | null = null;
-  private seqTex: WebGLTexture | null = null;
-  private flowTex: WebGLTexture | null = null;
-  private shadeTex: WebGLTexture | null = null;
+  private matTex: WebGLTexture | null = null;
+  private lightTex: WebGLTexture | null = null;
+  private rampTex: WebGLTexture | null = null;
+  private rimsTex: WebGLTexture | null = null;
   private plateImg: HTMLImageElement | null = null;
   private logoImg: HTMLImageElement | null = null;
   private detachImg: HTMLImageElement | null = null;
   private beadsImg: HTMLImageElement | null = null;
-  private flowImg: HTMLImageElement | null = null;
-  private shadeImg: HTMLImageElement | null = null;
-  private keyImgs = new Map<number, HTMLImageElement>();
-  /** The keyframes this engine loads (besides 01, the listening plate) and their layers. */
-  private keys: number[];
-  private layerOf = new Map<number, number>();
+  private matImg: HTMLImageElement | null = null;
+  private lightImg: HTMLImageElement | null = null;
+  private rimsImg: HTMLImageElement | null = null;
   private logoTexels = 1;        // texels per R in the logo texture as uploaded
   private dropData = new Float32Array(IMAGE.spill.max * DROP_FLOATS);
+  private turnM = new Float32Array(9);
+  private plateM = new Float32Array(9);
   private loaded = false;
   private speakingReady = false;
-  private auxReady = false;
+  private churnReady = false;
 
   private speaking = false;
   private thinking = false;
   private reduced = false;
-  private filmPlaying = false;
   private levelSource: (() => number) | null = null;
   private voice = 0;
   private clock = 0;
+
+  // ---- the turn (Thinking) ----
+  /** How far into Thinking (0..1, linear in time): the share of speed, and (eased) of the churning water. */
+  private act = 0;
+  /** The ball's turn (rad) and the turn at which the listening picture sits exactly in place. */
+  private turn = 0;
+  private plateAt = 0;
+  /** Coming to rest: from this turn, at this act, onto plateAt. */
+  private settling = false;
+  private settleFrom = 0;
+  private settleAct = 0;
+  /** The rims' own clock (s): it runs while the water churns. */
+  private rimClock = IMAGE.churn.rimPeriod / 2;
+  /** Held at a turn (the review page and the stills): Thinking fully, not moving. */
+  private turnHeld: number | null = null;
 
   private raf = 0;
   private last = 0;
@@ -192,9 +218,6 @@ export class ImageWater {
   constructor(canvas: HTMLCanvasElement, opts: ImageWaterOptions = {}) {
     this.canvas = canvas;
     this.opts = opts;
-    this.keys = opts.film ? SEQUENCE.keyframes.map((k) => k.id).filter((id) => id !== 1) : [...APP_KEYS];
-    this.keys.forEach((id, i) => this.layerOf.set(id, i));
-    this.timeline.ready = (id) => (id === 1 ? this.loaded : this.auxReady && this.keyImgs.has(id));
     const rect = canvas.getBoundingClientRect();
     const cssSize = Math.min(rect.width || canvas.width, rect.height || canvas.height) || 256;
     this.emblem = opts.emblem === 'auto' || opts.emblem === undefined ? cssSize < IMAGE.smallSize : opts.emblem;
@@ -260,60 +283,43 @@ export class ImageWater {
     this.detachTex = gl.createTexture();
     this.beadsTex = gl.createTexture();
 
-    // The keyframes: one layer each, all the same square (storage now, pictures as they arrive).
-    const n = SEQUENCE.size;
-    this.seqTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.seqTex);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.floor(Math.log2(n)) + 1, gl.RGBA8, n, n, Math.max(1, this.keys.length));
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    this.flowTex = this.dataTexture(gl.RGBA8, SEQUENCE.flows.size[0], SEQUENCE.flows.size[1]);
-    this.shadeTex = this.dataTexture(gl.R8, SEQUENCE.shade.cols * SEQUENCE.shade.cell, SHADE_ROWS * SEQUENCE.shade.cell);
+    // The churning water: its material round the ball (a cube map), its light and the rims.
+    const n = CHURN.face;
+    this.matTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.matTex);
+    gl.texStorage2D(gl.TEXTURE_CUBE_MAP, Math.floor(Math.log2(n)) + 1, gl.R8, n, n);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // water seen edge-on toward the rim stays sharp along it
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (aniso) gl.texParameterf(gl.TEXTURE_CUBE_MAP, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number));
+    this.lightTex = gl.createTexture();
+    this.rimsTex = gl.createTexture();
+    // the pictures' colour at each brightness (numbers, so no colour conversion)
+    this.rampTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.rampTex);
+    const ramp = new Uint8Array(CHURN.ramp.length / 3 * 4);
+    for (let i = 0; i < CHURN.ramp.length / 3; i++) {
+      ramp[i * 4] = CHURN.ramp[i * 3];
+      ramp[i * 4 + 1] = CHURN.ramp[i * 3 + 1];
+      ramp[i * 4 + 2] = CHURN.ramp[i * 3 + 2];
+      ramp[i * 4 + 3] = 255;
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, CHURN.ramp.length / 3, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, ramp);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
     if (this.plateImg) this.uploadPlate(this.plateImg);
     if (this.logoImg) this.uploadLogo(this.logoImg);
     if (this.detachImg) this.uploadPicture(this.detachTex, this.detachImg);
     if (this.beadsImg) this.uploadPicture(this.beadsTex, this.beadsImg);
-    if (this.flowImg) this.uploadData(this.flowTex, this.flowImg, gl.RGBA);
-    if (this.shadeImg) this.uploadData(this.shadeTex, this.shadeImg, gl.RED);
-    for (const [id, img] of this.keyImgs) this.uploadKey(id, img);
-  }
-
-  /** A texture for numbers (flows, shading): read as stored, linear, no mipmaps. */
-  private dataTexture(format: number, w: number, h: number) {
-    const gl = this.gl;
-    const t = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    return t;
-  }
-
-  private uploadData(tex: WebGLTexture | null, img: HTMLImageElement, format: number) {
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, img.naturalWidth, img.naturalHeight, format, gl.UNSIGNED_BYTE, img);
-  }
-
-  private uploadKey(id: number, img: HTMLImageElement) {
-    const gl = this.gl;
-    const layer = this.layerOf.get(id);
-    if (layer === undefined) return;
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.seqTex);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, SEQUENCE.size, SEQUENCE.size, 1, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (this.matImg && this.lightImg && this.rimsImg) this.uploadChurn(this.matImg, this.lightImg, this.rimsImg);
   }
 
   private texParams() {
@@ -337,6 +343,47 @@ export class ImageWater {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
     this.texParams();
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  }
+
+  /**
+   * The churning water. The material's six cube faces come from one grey
+   * picture (+X -X +Y over -Y +Z -Z), each cut out by the unpack skips; its
+   * texels are numbers, so nothing converts them. The light is a grey picture
+   * of numbers too. The rims are a picture with its own transparency
+   * (premultiplied, as the plates).
+   */
+  private uploadChurn(mat: HTMLImageElement, light: HTMLImageElement, rims: HTMLImageElement) {
+    const gl = this.gl;
+    const n = CHURN.face;
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.matTex);
+    for (let f = 0; f < 6; f++) {
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, (f % 3) * n);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, Math.floor(f / 3) * n);
+      gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, 0, 0, n, n, gl.RED, gl.UNSIGNED_BYTE, mat);
+    }
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+
+    gl.bindTexture(gl.TEXTURE_2D, this.lightTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, light);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    gl.bindTexture(gl.TEXTURE_2D, this.rimsTex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, rims);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    // no mipmaps: round the ball the angle wraps, and a level chosen across the wrap would smear it
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
   /**
@@ -378,8 +425,8 @@ export class ImageWater {
   /**
    * Load the listening picture and the exact logo. Resolves once both are on
    * the GPU (and one frame is drawn). Keyframe 05's ridges and beads (for
-   * speaking) and then the keyframes for Thinking follow, in the order they
-   * are needed; until a keyframe arrives the water waits on the one before.
+   * speaking) and then the churning water (for Thinking) follow; until it
+   * arrives Thinking stays on the listening picture.
    */
   async load(): Promise<void> {
     const [plate, logo] = await Promise.all([loadImage(PLATE.src), loadImage(WATER.logo.src)]);
@@ -405,31 +452,24 @@ export class ImageWater {
       this.kick();
     } catch { /* speaks without them */ }
     try {
-      const [flows, shade] = await Promise.all([loadImage(SEQUENCE.flows.src, true), loadImage(SEQUENCE.shade.src, true)]);
+      const [mat, light, rims] = await Promise.all([
+        loadImage(CHURN.material, true), loadImage(CHURN.light, true), loadImage(CHURN.rims.src, true),
+      ]);
       if (this.destroyed) return;
-      this.flowImg = flows;
-      this.shadeImg = shade;
-      if (!this.lost) { this.uploadData(this.flowTex, flows, this.gl.RGBA); this.uploadData(this.shadeTex, shade, this.gl.RED); }
-      this.auxReady = true;
-    } catch { return; /* Thinking stays on the listening picture */ }
-    for (const id of this.keys) {
-      if (this.destroyed) return;
-      const k = SEQUENCE.keyframes[id - 1];
-      try {
-        const img = await loadImage(k.src, true);
-        if (this.destroyed) return;
-        this.keyImgs.set(id, img);
-        if (!this.lost) this.uploadKey(id, img);
-        this.dirty = true;
-        this.kick();
-      } catch { /* the timeline waits before this keyframe */ }
-    }
+      this.matImg = mat;
+      this.lightImg = light;
+      this.rimsImg = rims;
+      if (!this.lost) this.uploadChurn(mat, light, rims);
+      this.churnReady = true;
+      this.dirty = true;
+      this.kick();
+    } catch { /* Thinking stays on the listening picture */ }
   }
 
   /** Resolves once everything this engine loads is on the GPU (stills and video wait for it). */
   async ready(): Promise<void> {
     for (let i = 0; i < 2400 && !this.destroyed; i++) {
-      if (this.speakingReady && this.auxReady && this.keys.every((id) => this.keyImgs.has(id))) return;
+      if (this.speakingReady && this.churnReady) return;
       await new Promise((r) => setTimeout(r, 25));
     }
   }
@@ -443,28 +483,31 @@ export class ImageWater {
     this.kick();
   }
 
-  /** Thinking: the keyframes play (01 to 06, the loop), or the water goes back to 01. */
+  /** Thinking: the ball starts turning, or comes to rest with the listening picture in place. */
   setThinking(on: boolean) {
     if (this.thinking === on) return;
     this.thinking = on;
-    this.timeline.thinking = on;
     this.kick();
   }
 
   /**
-   * The owner's 30 s timeline at t seconds (the review page and video), playing
-   * on from there or held; null goes back to the app's states (at keyframe 01).
+   * Hold the ball turned by `deg` degrees from keyframe CHURN.order[0] facing
+   * the viewer, fully Thinking and not moving (the review page, stills); null
+   * lets it go (it turns on while thinking, or comes to rest).
    */
-  setFilm(t: number | null, playing = false) {
-    this.timeline.setFilm(t);
-    if (t === null) this.timeline.reset();
-    this.filmPlaying = t !== null && playing;
+  setTurn(deg: number | null) {
+    if (deg === null) {
+      if (this.turnHeld !== null) { this.plateAt = this.turn; this.settling = false; }
+      this.turnHeld = null;
+    } else {
+      this.turnHeld = (deg * Math.PI) / 180;
+      this.turn = this.turnHeld;
+      this.act = 1;
+      this.rimClock = IMAGE.churn.rimPeriod / 2;   // the first picture's rim, as it is in the picture
+    }
     this.dirty = true;
     this.kick(true);
   }
-
-  /** The film's length: 30 s, then 3 s from keyframe 16 back to 01. */
-  static readonly filmLength = FILM_LENGTH;
 
   /** The voice level 0..1, read once a frame while speaking. */
   setLevelSource(fn: (() => number) | null) { this.levelSource = fn; }
@@ -508,10 +551,15 @@ export class ImageWater {
     this.kick();
   };
 
+  /** The ball is turning, or about to (Thinking wanted and its water on the GPU), or coming to rest. */
+  private turning(): boolean {
+    if (this.turnHeld !== null || this.reduced) return false;
+    return this.act > 0 || (this.thinking && this.churnReady);
+  }
+
   private moving(): boolean {
-    if (this.filmPlaying) return true;
     if (this.reduced) return false;
-    return this.motion.active() || this.timeline.busy();
+    return this.motion.active() || this.turning();
   }
 
   private tick = (now: number) => {
@@ -542,16 +590,51 @@ export class ImageWater {
     m.speaking = this.speaking && !this.reduced && !this.thinking;
     m.level = this.voice;
     const wasActive = m.active();
+    const wasTurning = this.turning();
     if (!this.reduced) m.advance(dt);
     if (!m.active()) m.settle();
-    if (this.filmPlaying) this.timeline.setFilm((this.timeline.filmTime() ?? 0) + dt);
-    else if (!this.reduced) this.timeline.advance(dt);
-    const moving = m.active() || this.timeline.now().moving;
-    if (moving || this.dirty || wasActive || this.drewMoving) {
+    if (!this.reduced) this.advanceTurn(dt);
+    const moving = m.active() || this.turning();
+    if (moving || this.dirty || wasActive || wasTurning || this.drewMoving) {
       this.draw();
       this.dirty = false;
       this.drewMoving = moving;
     }
+  }
+
+  /**
+   * The turn. Thinking, the ball gathers speed over IMAGE.churn.in seconds
+   * (its speed and, eased, the churning water's share rise with act) and
+   * turns on at full speed. Back to rest it slows over IMAGE.churn.out
+   * seconds so that the listening picture comes round exactly into place: if
+   * the picture still shows, where it is now; if not, round ahead, where the
+   * turn's last stretch will bring it.
+   */
+  private advanceTurn(dt: number) {
+    const C = IMAGE.churn;
+    if (this.turnHeld !== null) return;
+    if (this.thinking && this.churnReady) {
+      if (this.act <= 0) this.plateAt = this.turn;     // from rest: the listening picture is exactly in place
+      this.settling = false;
+      this.act = Math.min(1, this.act + dt / C.in);
+      this.turn += C.spin * this.act * dt;
+      this.rimClock += dt;
+      if (this.turn > TAU && this.plateAt > TAU) { this.turn -= TAU; this.plateAt -= TAU; }
+      return;
+    }
+    if (this.act <= 0) return;
+    if (!this.settling) {
+      // the turn left at speed C.spin x act falling to nothing over act x C.out seconds: C.spin x C.out x act^2 / 2
+      if (ease(this.act) > 0.98) this.plateAt = this.turn + (C.spin * C.out * this.act * this.act) / 2;
+      this.settleFrom = this.turn;
+      this.settleAct = this.act;
+      this.settling = true;
+    }
+    this.act = Math.max(0, this.act - dt / C.out);
+    this.rimClock += dt;
+    const k = this.act / this.settleAct;
+    this.turn = this.plateAt + (this.settleFrom - this.plateAt) * k * k;
+    if (this.act <= 0) { this.turn = this.plateAt; this.settling = false; }
   }
 
   /** Draw the current state (exactly the still picture when nothing moves). */
@@ -580,6 +663,7 @@ export class ImageWater {
     const u = P.u;
     gl.useProgram(P.p);
     gl.uniform2f(u.uHalf, hx, hy);
+    gl.uniform1f(u.uPxR, pxR);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.plateTex);
     gl.uniform1i(u.uPlate, 0);
@@ -592,55 +676,56 @@ export class ImageWater {
     gl.bindTexture(gl.TEXTURE_2D, this.detachTex);
     gl.uniform1i(u.uDetach, 2);
     gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.seqTex);
-    gl.uniform1i(u.uSeq, 3);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.matTex);
+    gl.uniform1i(u.uMat, 3);
     gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, this.flowTex);
-    gl.uniform1i(u.uFlows, 4);
+    gl.bindTexture(gl.TEXTURE_2D, this.lightTex);
+    gl.uniform1i(u.uLightC, 4);
     gl.activeTexture(gl.TEXTURE5);
-    gl.bindTexture(gl.TEXTURE_2D, this.shadeTex);
-    gl.uniform1i(u.uShade, 5);
+    gl.bindTexture(gl.TEXTURE_2D, this.rimsTex);
+    gl.uniform1i(u.uRims, 5);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, this.rampTex);
+    gl.uniform1i(u.uRamp, 6);
     gl.uniform2f(u.uDetailLod, IMAGE.ridges.lod, IMAGE.burst.lod);
     gl.uniform1f(u.uRidgeGain, IMAGE.ridges.gain);
     const B = IMAGE.burst;
     gl.uniform4f(u.uSprayShape, B.speed, B.spread, B.fall, B.life);
     const k05 = this.speakingReady ? 1 : 0;   // keyframe 05's ridges and beads on the GPU
 
-    // ---- the keyframes: which two, and how far from one to the next ----
-    const Q = IMAGE.sequence;
-    const at = this.timeline.now();
-    const layer = (id: number) => (id === 1 ? -1 : this.layerOf.get(id) ?? -1);
-    const calm = (id: number) => (SEQUENCE.keyframes[id - 1]?.calm ? 1 : 0);
-    let w = 0;
-    if (!at.moving || at.a === at.b || at.s <= 0 || at.s >= 1) {
-      // one keyframe, exactly
-      const id = at.moving && at.s >= 1 ? at.b : at.a;
-      gl.uniform1i(u.uSeqOn, 0);
-      gl.uniform2i(u.uLayer, layer(id), layer(id));
-      gl.uniform1f(u.uGlowW, calm(id));
-    } else {
-      const e = ease(at.s);                  // into and out of each keyframe gently; the streaming carries on through it
-      w = e;
-      const mc = morphCell(at.a, at.b);
-      gl.uniform1i(u.uSeqOn, 1);
-      gl.uniform2i(u.uLayer, layer(at.a), layer(at.b));
-      gl.uniform2f(u.uKeyCell, at.a - 1, at.b - 1);
-      gl.uniform1f(u.uMorphCell, mc ? mc.cell : -1);
-      gl.uniform1f(u.uMorphSign, mc ? mc.sign : 1);
-      gl.uniform1f(u.uMix, e);
-      gl.uniform1f(u.uW, w);
-      gl.uniform2f(u.uTau, at.sinceA * Q.stream, -at.untilB * Q.stream);
-      gl.uniform1f(u.uGlowW, calm(at.a) * (1 - w) + calm(at.b) * w);
-    }
-    const F = SEQUENCE.flows;
-    gl.uniform4f(u.uFlowGeom, F.cell, F.stride, F.cols, F.morphScale);
-    gl.uniform2f(u.uFlowSize, F.size[0], F.size[1]);
-    const SH = SEQUENCE.shade;
-    gl.uniform3f(u.uShadeGeom, SH.cell, SH.cols, SH.half);
-    gl.uniform2f(u.uShadeSize, SH.cols * SH.cell, SHADE_ROWS * SH.cell);
-    gl.uniform4f(u.uBlend, Q.lod, Q.corr, Math.log2(PLATE.size / SEQUENCE.size), Q.bias);
-    gl.uniform2f(u.uShadeClamp, Q.shadeRatio[0], Q.shadeRatio[1]);
-    gl.uniform1f(u.uCalmCore, Q.calmCore);
+    // ---- Thinking: the churning water and the turn ----
+    const C = IMAGE.churn;
+    const churn = this.churnReady ? ease(this.act) : 0;
+    gl.uniform1f(u.uChurn, churn);
+    // the ball swells from the listening ball to the churning pictures' as Thinking comes in
+    const BL = CHURN.ball;
+    gl.uniform3f(u.uBall, BL[0] * churn, BL[1] * churn, 1 + (BL[2] - 1) * churn);
+    gl.uniformMatrix3fv(u.uTurn, false, turnMatrix(-this.turn, this.turnM));
+    gl.uniformMatrix3fv(u.uPlateTurn, false, turnMatrix(this.plateAt - this.turn, this.plateM));
+    gl.uniform2f(u.uMatRange, CHURN.matRange[0], CHURN.matRange[1]);
+    gl.uniform2f(u.uLightRange, CHURN.lightRange[0], CHURN.lightRange[1]);
+    gl.uniform1f(u.uMatBias, C.matBias);
+    gl.uniform1f(u.uLightSpan, CHURN.lightSpan);
+    gl.uniform1f(u.uPlateLod, C.plateLod);
+    const R = CHURN.rims;
+    gl.uniform1f(u.uRimIn, C.rimInside);
+    gl.uniform4f(u.uRimGeom, R.inner, R.outer, R.rows, R.rows + R.pad);
+    gl.uniform2f(u.uRimSize, R.cols, (R.rows + R.pad) * RIM_BANDS);
+    // the rims' two phases: each a picture's lips and spray, flung out from the rim and fading as the next rises
+    const ph = this.rimClock / C.rimPeriod;
+    const rimPhase = (p: number, offset: number): [number, number, number] => {
+      const n = Math.floor(p);
+      const f = p - n;
+      const band = (((2 * n + offset) % RIM_BANDS) + RIM_BANDS) % RIM_BANDS;
+      const s = Math.sin(Math.PI * f);
+      return [band, C.rimSpread * (f - 0.5), s * s * C.rimGain];
+    };
+    const ra = rimPhase(ph, 0);
+    const rb = rimPhase(ph + 0.5, 1);
+    gl.uniform4f(u.uRimA, ra[0], ra[1], ra[2], 0);
+    gl.uniform4f(u.uRimB, rb[0], rb[1], rb[2], 0);
+    // the logo's glow belongs to the calm water; the churning pictures have their own light round it
+    gl.uniform1f(u.uGlowW, 1 - churn);
 
     // ---- the logo, fixed in the middle of the ball ----
     const L = WATER.logo;
@@ -700,17 +785,17 @@ export class ImageWater {
       }
       gl.uniform4fv(u.uBumps, bumps);
       gl.uniform1i(u.uBumpN, nb);
-      const R = S.rings;
-      const nr = Math.min(R.max, m.rings.length);
+      const RS = S.rings;
+      const nr = Math.min(RS.max, m.rings.length);
       const rings = new Float32Array(24);
       for (let i = 0; i < nr; i++) {
         const g = m.rings[m.rings.length - 1 - i];
         const k = g.amp * ease(g.age / 0.06) * Math.exp(-g.age / 0.55);
-        rings.set([g.age, R.height * k, k * amt * k05, 0], i * 4);
+        rings.set([g.age, RS.height * k, k * amt * k05, 0], i * 4);
       }
       gl.uniform4fv(u.uRings, rings);
       gl.uniform1i(u.uRingN, nr);
-      gl.uniform3f(u.uRingShape, R.speed, R.width, R.wavenumber);
+      gl.uniform3f(u.uRingShape, RS.speed, RS.width, RS.wavenumber);
       gl.uniform1f(u.uBroad, S.broad * m.slow * amt);
       gl.uniform1f(u.uCap, S.capillary * m.fast * amt);
       gl.uniform1f(u.uFlow, S.flow * m.slow * amt);
@@ -833,16 +918,20 @@ export class ImageWater {
       } catch { /* not exposed */ }
     }
     const m = this.motion;
-    const at = this.timeline.now();
+    const C = IMAGE.churn;
+    const turnDeg = (((this.turn * 180) / Math.PI) % 360 + 360) % 360;
+    const slot = 360 / CHURN.order.length;
     return {
       width: this.w, height: this.h, dpr: this.dpr,
       fps: Math.round(this.fpsEma * 10) / 10, frameMs: Math.round(this.frameEma * 100) / 100, cpuMs: Math.round(this.cpuEma * 100) / 100,
       drawing: !!this.raf, speaking: this.speaking, thinking: this.thinking,
       amount: Math.round(m.amount * 1000) / 1000, voice: Math.round(this.voice * 1000) / 1000,
       syllables: m.syllables, drops: m.drops.length, rings: m.rings.length, bumps: m.bumps.length,
-      a: at.a, b: at.b, s: Math.round(at.s * 1000) / 1000,
-      keys: this.keyImgs.size, keysWanted: this.keys.length,
-      film: this.timeline.filmTime(),
+      churn: Math.round(ease(this.act) * 1000) / 1000,
+      turn: Math.round(turnDeg * 10) / 10,
+      spin: this.turnHeld !== null || this.settling ? 0 : Math.round(((C.spin * this.act * 180) / Math.PI) * 10) / 10,
+      facing: CHURN.order[Math.round(turnDeg / slot) % CHURN.order.length],
+      churnReady: this.churnReady,
       renderer: this.rendererName,
     };
   }
@@ -867,7 +956,7 @@ export class ImageWater {
     if (!gl.isContextLost()) {
       gl.deleteProgram(this.plateProg.p);
       gl.deleteProgram(this.dropProg.p);
-      for (const t of [this.plateTex, this.logoTex, this.detachTex, this.beadsTex, this.seqTex, this.flowTex, this.shadeTex]) gl.deleteTexture(t);
+      for (const t of [this.plateTex, this.logoTex, this.detachTex, this.beadsTex, this.matTex, this.lightTex, this.rampTex, this.rimsTex]) gl.deleteTexture(t);
       // Hand the context back now (browsers keep about 16).
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     }

@@ -3,20 +3,23 @@
 //
 // The owner: "Use the actual images themselves that I gave you ... when it's
 // still listening, it should be still ... when it's talking, it should have
-// some motion with the waves in the water, kinda spilling from it". Then, the
-// same day: Thinking must be "the original shader from the images", all 16
-// of them, "frame for frame, second for second", and the talking ball "a
-// little more wobbly ... the edges ... look very still, almost like 2D. We
-// need to make it look 3D, realistic sphere."
+// some motion with the waves in the water, kinda spilling from it". Then
+// Thinking from the sixteen keyframes, and the talking ball "a little more
+// wobbly ... make it look 3D, realistic sphere." The keyframes shown one
+// after the other were rejected outright (29 Nov): "It's actually supposed to
+// be a 3D ... render of water in that direction itself ... Use the very same
+// textures from the images ... Make it as raspy as images."
 //
 // So Listening is keyframe 01 of the handoff exactly (public/water/plate,
 // built by scripts/water_plate.py), with the exact logo where the picture
-// drew its own. Thinking is the sixteen keyframes themselves (public/water/seq,
-// built by scripts/water_sequence.py), each shown at its own second, one
-// moving onto the next (timeline.ts). Speaking moves whichever picture shows:
-// the ball's rim wobbles in its own 2, 3 and 4 lobed modes while its middle
-// stays (as a water ball does), its front swells and settles like a lens,
-// waves run over it and bend the light inside, and water spills from the rim.
+// drew its own. Thinking is a ball of the pictures' own churning water
+// turning in 3D (public/water/churn, built by scripts/water_material.py):
+// six of the raspy keyframes wrapped round it, each facing the viewer once
+// a turn, turning about the axis their bright bands run round, lit as they
+// are lit. Speaking moves the listening picture: the ball's rim wobbles in
+// its own 2, 3 and 4 lobed modes while its middle stays (as a water ball
+// does), its front swells and settles like a lens, waves run over it and bend
+// the light inside, and water spills from the rim.
 //
 // Units as in lib/water: lengths in R (the ball's radius), seconds, radians,
 // colours sRGB 0..1 (the picture is sRGB; this water works on it directly).
@@ -159,40 +162,29 @@ export const IMAGE = {
   },
 
   /**
-   * Thinking: the owner's keyframes in turn (timeline.ts). Seconds per step:
-   * into Thinking 01 to 04, 04 to 05 and 05 to 06 (the film's 6, 7 and 8 s);
-   * the loop 06 to 13 (the film's two seconds each); leaving it, to 14 (two),
-   * 14 to 15 and 15 back to 01 (three each, the film's 24, 27 and 30 s);
-   * turning back to Thinking from 14 or 15; the film's 16 back to 01.
+   * Thinking: the ball turns about CHURN.axis (the line the pictures' bright
+   * bands run round), at `spin` rad/s once it has gathered speed over `in`
+   * seconds; the churning water comes in with it, taking the listening ball
+   * from the rim inward (its spray first, then its brightest strands). Back to rest over `out` seconds, keyframe 01 comes
+   * round into place exactly. The rims: one picture's lips and spray rise,
+   * are flung out by `rimSpread` (in R past the rim, over a phase) and fade
+   * as the next rises, `rimPeriod` seconds apart, at `rimGain`. The listening
+   * picture carried by the turn is relit by the light at mip `plateLod`.
+   * The material is sampled `matBias` mip levels sharper than plain
+   * trilinear filtering would (it is the pictures' fine raspiness). Inside
+   * the ball the pictures' own lips fade in over the turning water from
+   * `rimInside` (in the ball's radius) to the rim, so the edge is theirs.
    */
-  sequence: {
-    entry: [1, 1, 1] as const,
-    loop: 2,
-    leave: 2,
-    calm: 3,
-    settle: 3,
-    rethink: 2,
-    filmReturn: 3,
-    /** Each keyframe's water streams along its own lines at this speed (R/s at the flow's full strength). */
-    stream: 0.05,
-    /**
-     * Between two keyframes the light and shade (mip level `lod`) cross over
-     * and the fine detail is kept at full strength (it would fade to 71% half
-     * way in a plain crossfade); `corr` is how alike the two keyframes' detail
-     * is once one has moved onto the other.
-     */
-    lod: 3.5,
-    corr: 0.3,
-    /** Mip bias for the keyframes' plates (R is 247 texels; the talk screen shows it in 180 to 480 px). */
-    bias: -0.4,
-    /** Where water moves, the keyframe's shading round the logo stays: at most this much brighter or darker. */
-    shadeRatio: [0.4, 2.5] as const,
-    /**
-     * The water right round the logo (the pictures' dark, calmer pool) moves
-     * this much of the rest (full again 0.22 R from the logo's box): what lies
-     * under the logo in each keyframe is filled in, and should stay there.
-     */
-    calmCore: 0.3,
+  churn: {
+    spin: 0.5,
+    in: 1.4,
+    out: 1.4,
+    rimPeriod: 1.8,
+    rimSpread: 0.6,
+    rimGain: 1,
+    plateLod: 5,
+    matBias: -0.4,
+    rimInside: 0.955,
   },
 
   /**

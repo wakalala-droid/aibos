@@ -1,10 +1,10 @@
 'use client';
 
 // components/water/PictureReview.tsx
-// The owner's pictures as the water (lib/water/image, 29 Nov 2026), for
+// The owner's pictures as the water (lib/water/image), for
 // /admin/design/water-sphere: the sphere as the app shows it in its three
-// states, and the owner's 30 s timeline played second for second beside the
-// keyframe it is passing (each keyframe is shown exactly at its second).
+// states, and Thinking's ball turn by turn beside the keyframe that faces the
+// viewer at that turn (six of the keyframes are its water: churn.ts).
 // Speaking follows a voice's rhythm here (the live talk measures AI-BOS's
 // real voice). Admin only, by placement. No business data.
 
@@ -13,44 +13,42 @@ import { Panel } from '@/components/kit';
 import { Facts, Fact, Segmented } from '@/components/hospitality/kit';
 import AibosSphere, { type SpherePhase } from '@/components/talk/AibosSphere';
 import WaterSphere from '@/components/water/WaterSphere';
+import { CHURN } from '@/lib/water/image/churn';
 import type { ImageWater, ImageWaterStats } from '@/lib/water/image/engine';
 
 const REF = '/water/reference';
-const FILM_END = 33;   // 30 s, then 16 back to 01 over 3 s
 
-/** The sixteen keyframes (animation/KEYFRAME_INDEX.md): each is the water exactly at its second. */
+/** The sixteen keyframes of the owner's handoff (animation/KEYFRAME_INDEX.md), as given. */
 const KEYFRAMES = [
-  { t: 0, file: '01_00s_listening', what: 'Calm Listening: the still the app rests on' },
-  { t: 3, file: '02_03s_listening', what: 'Calm Listening hold' },
-  { t: 5, file: '03_05s_gather', what: 'Last calm frame; the change begins' },
-  { t: 6, file: '04_06s_ridges', what: 'Waves build, early ridges (Thinking starts here)' },
-  { t: 7, file: '05_07s_detach', what: 'Fine ridges, the first beads leave all round' },
-  { t: 8, file: '06_08s_thinking', what: 'Thinking: the loop starts' },
-  { t: 10, file: '07_10s_thinking', what: 'Spray at the sides and below' },
-  { t: 12, file: '08_12s_thinking', what: 'The vortex turns on' },
-  { t: 14, file: '09_14s_thinking', what: 'The return flow descends' },
-  { t: 16, file: '10_16s_thinking', what: 'Crests release' },
-  { t: 18, file: '11_18s_thinking', what: 'Beads hover and come home' },
-  { t: 20, file: '12_20s_thinking', what: 'It keeps circulating' },
-  { t: 22, file: '13_22s_thinking', what: 'The loop\'s last step (then back to 06)' },
-  { t: 24, file: '14_24s_return', what: 'Asked to stop: the water comes home' },
-  { t: 27, file: '15_27s_settled', what: 'Settled back into calm' },
-  { t: 30, file: '16_30s_listening', what: 'Closing calm Listening hold' },
+  { n: 1, file: '01_00s_listening', what: 'Calm Listening: the still the app rests on' },
+  { n: 2, file: '02_03s_listening', what: 'Calm Listening hold' },
+  { n: 3, file: '03_05s_gather', what: 'Last calm frame; the change begins' },
+  { n: 4, file: '04_06s_ridges', what: 'Waves build, early ridges' },
+  { n: 5, file: '05_07s_detach', what: 'Fine ridges, the first beads leave all round (Speaking\'s ridges and beads)' },
+  { n: 6, file: '06_08s_thinking', what: 'Churning' },
+  { n: 7, file: '07_10s_thinking', what: 'Spray at the sides and below (glassy)' },
+  { n: 8, file: '08_12s_thinking', what: 'The vortex turns on (glassy)' },
+  { n: 9, file: '09_14s_thinking', what: 'The return flow descends (glassy)' },
+  { n: 10, file: '10_16s_thinking', what: 'Crests release' },
+  { n: 11, file: '11_18s_thinking', what: 'Beads hover and come home' },
+  { n: 12, file: '12_20s_thinking', what: 'It keeps circulating' },
+  { n: 13, file: '13_22s_thinking', what: 'Churning on' },
+  { n: 14, file: '14_24s_return', what: 'Asked to stop: the water comes home' },
+  { n: 15, file: '15_27s_settled', what: 'Settled back into calm' },
+  { n: 16, file: '16_30s_listening', what: 'Closing calm Listening hold' },
 ];
+
+const ORDER: readonly number[] = CHURN.order;
+const SLOT = 360 / ORDER.length;
+const two = (n: number) => String(n).padStart(2, '0');
 
 type Shown = 'listening' | 'speaking' | 'thinking';
 
 const WORDS: Record<Shown, string> = {
   listening: 'Listening: keyframe 01, exactly, and still.',
   speaking: 'Speaking: the picture moves with the voice. Its rim wobbles in the ball\'s own two, three and four lobed shapes while the middle and the logo stay; its front swells like a lens; ripples run over it and water spills from the rim.',
-  thinking: 'Thinking: the keyframes in turn. 01 to 04, 05 and 06 a second each, then 06 to 13 two seconds each, round again for as long as it thinks. Back to Listening it goes on to 14, then 15 and 01, three seconds each.',
+  thinking: `Thinking: a ball of the owner's churning water turning in 3D. Keyframes ${ORDER.map(two).join(', ')} are its water, each facing you once a turn, turning about the line their bright bands run round, in their own light. It gathers speed from keyframe 01 and comes to rest with keyframe 01 exactly back in place.`,
 };
-
-function nearest(t: number) {
-  let best = 0;
-  for (let i = 1; i < KEYFRAMES.length; i++) if (Math.abs(KEYFRAMES[i].t - t) < Math.abs(KEYFRAMES[best].t - t)) best = i;
-  return best;
-}
 
 export default function PictureReview() {
   const [shown, setShown] = useState<Shown>('listening');
@@ -58,43 +56,47 @@ export default function PictureReview() {
 
   const eng = useRef<ImageWater | null>(null);
   const dragging = useRef(false);
-  const [t, setT] = useState(0);
-  const [playing, setPlaying] = useState(true);
+  const [deg, setDeg] = useState(0);
+  const [turning, setTurning] = useState(true);
+  const turningRef = useRef(turning);
+  turningRef.current = turning;
+  const degRef = useRef(deg);
+  degRef.current = deg;
   const [stats, setStats] = useState<ImageWaterStats | null>(null);
-  const onEngine = useCallback((e: ImageWater | null) => { eng.current = e; }, []);
-
-  useEffect(() => {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
+  const onEngine = useCallback((e: ImageWater | null) => {
+    eng.current = e;
+    if (e && !turningRef.current) e.setTurn(degRef.current);
   }, []);
 
-  // Read the film's clock and the numbers four times a second.
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setTurning(false);
+  }, []);
+
+  // Read the turn and the numbers four times a second.
   useEffect(() => {
     const id = window.setInterval(() => {
       const e = eng.current;
       if (!e) return;
       const s = e.stats();
       setStats(s);
-      if (!dragging.current && s.film !== null) setT(s.film);
+      if (!dragging.current && turningRef.current) setDeg(s.turn);
     }, 250);
     return () => window.clearInterval(id);
   }, []);
 
-  const seek = (v: number, play = playing) => { setT(v); eng.current?.setFilm(v, play); };
-  const togglePlay = () => {
-    const next = !playing;
-    setPlaying(next);
-    eng.current?.setFilm(t, next);
-  };
-  const showKeyframe = (i: number) => {
-    setPlaying(false);
-    seek(KEYFRAMES[i].t, false);
+  const hold = (v: number) => { setTurning(false); setDeg(v); eng.current?.setTurn(v); };
+  const toggle = () => {
+    const next = !turning;
+    setTurning(next);
+    eng.current?.setTurn(next ? null : deg);
   };
 
-  const k = nearest(t);
-  const exact = Math.abs(KEYFRAMES[k].t - t) < 0.005;
-  const between = stats && stats.a !== stats.b && stats.s > 0
-    ? `between keyframes ${String(stats.a).padStart(2, '0')} and ${String(stats.b).padStart(2, '0')}, ${Math.round(stats.s * 100)}% of the way`
-    : null;
+  const slot = Math.round(deg / SLOT) % ORDER.length;
+  const facing = ORDER[slot];
+  const off = deg - Math.round(deg / SLOT) * SLOT;
+  const exact = Math.abs(off) < 0.5;
+  const other = ORDER[(slot + (off > 0 ? 1 : ORDER.length - 1)) % ORDER.length];
+  const ref = KEYFRAMES[facing - 1];
 
   return (
     <div className="ws-page">
@@ -109,34 +111,34 @@ export default function PictureReview() {
         </div>
       </Panel>
 
-      <Panel title="The 30 seconds, second for second">
-        <p className="rs-text">The owner&apos;s timeline as the water plays it. At each keyframe&apos;s second the sphere is that picture (with the exact logo where the picture drew its own); between two, the first one&apos;s water moves onto the next while each streams along its own lines. After 30 s it runs from 16 back to 01 and starts again.</p>
+      <Panel title="Thinking, turn by turn">
+        <p className="rs-text">The ball turning as it does while AI-BOS thinks, or held at any turn. Every {SLOT} degrees one of the {ORDER.length} pictures faces you and the ball shows its water as it is in the picture, with the exact logo; turned between two, both are on the ball, each on its own side, meeting along the dark gaps in the water.</p>
         <div className="ws-stage ws-gap">
           <div className="ws-main">
             <div className="ws-picture">
-              <WaterSphere size={360} state="listening" film onEngine={onEngine} label="The AI-BOS sphere playing the 30 second timeline" />
+              <WaterSphere size={360} state="thinking" onEngine={onEngine} label="The AI-BOS sphere thinking: the churning ball" />
             </div>
             <div className="ws-time">
-              <button type="button" className="rs-btn is-dark is-sm" onClick={togglePlay}>{playing ? 'Pause' : 'Play'}</button>
-              <label className="ws-range-label" htmlFor="ws-film">
-                <span>{t.toFixed(2)} s{exact ? `, keyframe ${String(k + 1).padStart(2, '0')} exactly` : between ? `, ${between}` : ''}</span>
-                <input id="ws-film" className="ws-range" type="range" min={0} max={FILM_END} step={0.01} value={t}
+              <button type="button" className="rs-btn is-dark is-sm" onClick={toggle}>{turning ? 'Hold' : 'Turn'}</button>
+              <label className="ws-range-label" htmlFor="ws-turn">
+                <span>{deg.toFixed(0)} degrees, {exact ? `keyframe ${two(facing)} facing you` : `between keyframes ${two(facing)} and ${two(other)}`}</span>
+                <input id="ws-turn" className="ws-range" type="range" min={0} max={360} step={0.5} value={deg}
                   onPointerDown={() => { dragging.current = true; }} onPointerUp={() => { dragging.current = false; }}
                   onBlur={() => { dragging.current = false; }}
-                  onChange={(e) => seek(Number(e.target.value))} />
+                  onChange={(e) => hold(Number(e.target.value))} />
               </label>
             </div>
           </div>
           <div className="ws-side">
             <figure className="ws-fig">
               {/* eslint-disable-next-line @next/next/no-img-element -- a handoff keyframe, shown as given */}
-              <img src={`${REF}/${KEYFRAMES[k].file}.webp`} alt={`Keyframe ${String(k + 1).padStart(2, '0')} at ${KEYFRAMES[k].t} seconds`} width={900} height={900} />
-              <figcaption><strong>Keyframe {String(k + 1).padStart(2, '0')} at {KEYFRAMES[k].t} s</strong>{exact ? ', shown now' : `, the nearest (${Math.abs(KEYFRAMES[k].t - t).toFixed(1)} s away)`}. {KEYFRAMES[k].what}.</figcaption>
+              <img src={`${REF}/${ref.file}.webp`} alt={`Keyframe ${two(facing)}`} width={900} height={900} />
+              <figcaption><strong>Keyframe {two(facing)}</strong>{exact ? ', facing you now' : `, the nearest (${Math.abs(off).toFixed(0)} degrees round)`}. {ref.what}.</figcaption>
             </figure>
             {stats && (
               <Facts>
-                <Fact label="Keyframes loaded" value={`${stats.keys + 1} of ${stats.keysWanted + 1}`} />
-                <Fact label="Frames a second" value={stats.fps ? stats.fps.toFixed(0) : 'Paused'} hint={stats.frameMs ? `${stats.frameMs.toFixed(1)} ms between frames` : undefined} />
+                <Fact label="Churning water" value={stats.churnReady ? 'Loaded' : 'Loading'} />
+                <Fact label="Frames a second" value={stats.fps ? stats.fps.toFixed(0) : 'Held'} hint={stats.frameMs ? `${stats.frameMs.toFixed(1)} ms between frames` : undefined} />
                 <Fact label="Canvas" value={`${stats.width} x ${stats.height} px`} hint={`Pixel ratio ${stats.dpr.toFixed(2)}`} />
                 <Fact label="Graphics" value={stats.renderer} />
               </Facts>
@@ -162,17 +164,23 @@ export default function PictureReview() {
       </Panel>
 
       <Panel title="The sixteen keyframes">
-        <p className="rs-text">The owner&apos;s pictures, as given. Tap one to show the water at its second.</p>
+        <p className="rs-text">The owner&apos;s pictures, as given. The {ORDER.length} marked are the churning ball&apos;s water: tap one to turn the ball to it.</p>
         <div className="ws-grid">
-          {KEYFRAMES.map((f, i) => (
-            <figure key={f.file} className={`ws-fig${i === k ? ' is-now' : ''}`}>
-              <button type="button" className="ws-fig-btn" onClick={() => showKeyframe(i)} aria-label={`Show the water at ${f.t} seconds`}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- a handoff keyframe, shown as given */}
-                <img src={`${REF}/${f.file}.webp`} alt="" width={900} height={900} loading="lazy" decoding="async" />
-              </button>
-              <figcaption><strong>{String(i + 1).padStart(2, '0')} at {f.t} s.</strong> {f.what}.</figcaption>
-            </figure>
-          ))}
+          {KEYFRAMES.map((f) => {
+            const at = ORDER.indexOf(f.n);
+            const img = (
+              // eslint-disable-next-line @next/next/no-img-element -- a handoff keyframe, shown as given
+              <img src={`${REF}/${f.file}.webp`} alt="" width={900} height={900} loading="lazy" decoding="async" />
+            );
+            return (
+              <figure key={f.file} className={`ws-fig${at >= 0 && at === slot && exact ? ' is-now' : ''}`}>
+                {at >= 0
+                  ? <button type="button" className="ws-fig-btn" onClick={() => hold(at * SLOT)} aria-label={`Turn the ball to keyframe ${two(f.n)}`}>{img}</button>
+                  : img}
+                <figcaption><strong>{two(f.n)}.</strong> {f.what}.{at >= 0 ? ' The ball\'s water.' : ''}</figcaption>
+              </figure>
+            );
+          })}
         </div>
       </Panel>
 
@@ -187,7 +195,7 @@ export default function PictureReview() {
           <figure className="ws-fig">
             {/* eslint-disable-next-line @next/next/no-img-element -- a renderer still, shown as rendered */}
             <img src="/water/sphere-thinking.webp" alt="Still: Thinking" width={768} height={768} loading="lazy" />
-            <figcaption><strong>Thinking still.</strong> Keyframe 08 with the exact logo.</figcaption>
+            <figcaption><strong>Thinking still.</strong> The churning ball with keyframe {two(ORDER[0])} facing you, and the exact logo.</figcaption>
           </figure>
           <figure className="ws-fig">
             {/* eslint-disable-next-line @next/next/no-img-element -- the exact production artwork */}
