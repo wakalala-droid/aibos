@@ -3658,6 +3658,18 @@ export async function startLiveSession(person = '', context?: Record<string, unk
   })) as unknown as LiveSession;
 }
 
+/** AI questions left today (aibos-api ai_questions.py): across everyone on
+ *  AI-BOS (the shared daily allowance, back at midnight Pacific), and for an
+ *  account without the paid chat its own free ones. Counts only. */
+export interface QuestionsLeft {
+  per_day: number; asked_today: number | null; left: number | null; spent: boolean; resets_at: string;
+  own_left: number | null; own_per_day: number | null;
+}
+
+export async function getQuestionsLeft(): Promise<QuestionsLeft> {
+  return (await spineFetch('/ai/questions-left')) as unknown as QuestionsLeft;
+}
+
 /** The sphere's settings for this person (aibos-api assistant_prefs.py, migration 0050). */
 export interface AssistantPrefs { voice: string; spoken_report: boolean; tips: boolean; saved: boolean }
 export interface VoiceChoice { name: string; sounds: string }

@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useModalFocus } from '@/hooks/useModalFocus';
 import AibosSphere, { type SpherePhase } from './AibosSphere';
+import QuestionsLeft from '@/components/chat/QuestionsLeft';
 
 export default function TalkOverlay({ phase, voice, live, hint, onEnd, onSphere, sphereLabel = 'Talk now', children }: {
   /** What the water shows: still while AI-BOS listens, moving with its voice while it speaks, Thinking while it works. */
@@ -65,6 +66,8 @@ export default function TalkOverlay({ phase, voice, live, hint, onEnd, onSphere,
           <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
         </svg>
       </button>
+      {/* The day's AI questions left, top left across from End (owner, 1 Dec 2026). */}
+      <QuestionsLeft className="talk-q-left" size={36} />
       <div className="talk-overlay-body">
         {/* The sphere never moves in the tree, so its water is never started again
             when it can or cannot be tapped; the tap target lies over it. */}

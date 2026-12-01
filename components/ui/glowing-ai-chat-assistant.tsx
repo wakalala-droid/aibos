@@ -30,6 +30,7 @@ import { DEFAULT_PROMPTS } from '@/lib/aiKnowledge';
 import AnswerCheck from '@/components/chat/AnswerCheck';
 import ActionCard from '@/components/chat/ActionCard';
 import RichText from '@/components/chat/RichText';
+import QuestionsLeft from '@/components/chat/QuestionsLeft';
 import { useTalkMode, type TalkPhase } from '@/lib/useTalkMode';
 import { TALK_EVENT, startTalk as talkToSphere } from '@/lib/talkEvent';
 import TalkOverlay from '@/components/talk/TalkOverlay';
@@ -398,7 +399,7 @@ export function FloatingAiAssistant() {
                   maxLength={MAX_CHARS} disabled={loading}
                   style={{ width: '100%', background: 'transparent', border: 'none', resize: 'none', fontSize: 'var(--fs-body)', color: 'var(--text-1)', lineHeight: 1.5, maxHeight: 110, overflow: 'auto' }} />
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 4 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                     <ToolBtn label="Attach data" onClick={onAttach}>{Icon.attach}</ToolBtn>
                     <ToolBtn label="Suggested questions" onClick={() => setSuggestions(DEFAULT_PROMPTS)}>{Icon.spark}</ToolBtn>
@@ -406,10 +407,15 @@ export function FloatingAiAssistant() {
                       <ToolBtn label={listening ? 'Stop voice input' : 'Voice input'} onClick={toggleVoice} active={listening}>{Icon.mic}</ToolBtn>
                     )}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span style={{ fontSize: 'var(--fs-label)', color: input.length > MAX_CHARS * 0.9 ? 'var(--warn)' : 'var(--text-4)' }}>
-                      {input.length}/{MAX_CHARS}
-                    </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto' }}>
+                    {/* The day's AI questions left (owner, 1 Dec 2026). The character
+                        count makes room for it: it shows only near the limit. */}
+                    <QuestionsLeft />
+                    {input.length > MAX_CHARS * 0.8 && (
+                      <span style={{ fontSize: 'var(--fs-label)', color: input.length > MAX_CHARS * 0.9 ? 'var(--warn)' : 'var(--text-4)' }}>
+                        {input.length}/{MAX_CHARS}
+                      </span>
+                    )}
                     <button type="button" onClick={() => submit(input)} disabled={!input.trim() || loading} aria-label="Send message"
                       className="icon-pill"
                       style={input.trim() && !loading ? { background: 'var(--brand-fill)', color: 'var(--on-brand)' } : { cursor: 'not-allowed', color: 'var(--text-4)' }}>

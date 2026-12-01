@@ -35,6 +35,7 @@ import { reorderProposals, followUpProposals } from '@/lib/automation';
 import { industryOf } from '@/lib/industries';
 import { matchBenchmark, referenceContext } from '@/lib/industryIntel';
 import { isNetworkError } from '@/lib/outbox';
+import { questionAsked } from '@/lib/questionsLeft';
 import { parseScenario, runScenario } from '@/lib/scenario';
 import {
   localAnswer, asksForOwnFigures, getComponentDoc, renderExplanation, type LiveMetrics,
@@ -1358,6 +1359,8 @@ export function AiAssistantProvider({ children }: { children: React.ReactNode })
     } finally {
       setLoading(false);
       setStatus(null);
+      // The ring of AI questions left reads the day's count again.
+      questionAsked();
     }
   }, [pushAssistant, streamChat, answerAction, noteJobs]);
 
