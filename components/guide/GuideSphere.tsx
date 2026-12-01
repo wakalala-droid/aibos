@@ -397,7 +397,9 @@ export default function GuideSphere() {
     home.current = posRef.current;
     let s;
     try {
-      s = await startLiveSession(firstName);
+      let figures: Record<string, unknown> | undefined;
+      try { figures = chatRef.current.snapshot(); } catch { figures = undefined; }
+      s = await startLiveSession(firstName, figures);
     } catch (e) {
       if (cancelled.current) return;
       fallBack(e instanceof ApiError ? `${e.message} For now AI-BOS is using the browser's own voice.` : 'AI-BOS could not start talking live just now, so it is using the browser\'s own voice.');

@@ -102,6 +102,10 @@ interface AiAssistantCtx {
   /** The sphere gives the owner's spoken yes, no or undo to the job waiting
    *  (or, for undo, the one just done), and gets back what happened. */
   answerLatest: (verb: ActionVerb) => Promise<string>;
+  /** The dashboard exactly as a question to the chat sends it. The live
+   *  sphere starts with it, so "my numbers" is answered at once instead of
+   *  through the chat's model (owner, 1 Dec 2026: two to three minutes). */
+  snapshot: () => Record<string, unknown>;
 }
 
 /** How a question is asked. `deep`: straight to the model and its tools, past
@@ -1366,6 +1370,16 @@ export function AiAssistantProvider({ children }: { children: React.ReactNode })
   const repliesSince = useCallback((before: number) => messagesRef.current.slice(before)
     .filter((m) => m.role === 'assistant'), []);
 
+  const snapshot = useCallback(() => {
+    const s = useStore.getState();
+    return buildContext(s, buildLiveMetrics(s), {
+      name: profileRef.current?.business_name,
+      type: profileRef.current?.business_type,
+      industry: profileRef.current?.industry,
+      location: profileRef.current?.location,
+    });
+  }, []);
+
   const ask = useCallback(async (text: string): Promise<SphereAnswer> => {
     await idle(30_000);
     const before = messagesRef.current.length;
@@ -1506,7 +1520,7 @@ export function AiAssistantProvider({ children }: { children: React.ReactNode })
       open, setOpen, toggle,
       messages, loading, online, suggestions, setSuggestions,
       status: loading && !streaming ? (status ?? 'Working on it…') : null,
-      sendMessage, pushAssistant, clearConversation, answerAction, setTalking, ask, answerLatest,
+      sendMessage, pushAssistant, clearConversation, answerAction, setTalking, ask, answerLatest, snapshot,
     }}>
       {children}
     </Ctx.Provider>

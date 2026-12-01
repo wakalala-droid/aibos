@@ -3651,9 +3651,10 @@ export async function getLiveAllowance(): Promise<LiveAllowance> {
   };
 }
 
-export async function startLiveSession(person = ''): Promise<LiveSession> {
+/** `context`: the dashboard as the chat sends it, so the sphere starts knowing the figures. */
+export async function startLiveSession(person = '', context?: Record<string, unknown>): Promise<LiveSession> {
   return (await spineFetch('/live/session', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ person }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ person, context }),
   })) as unknown as LiveSession;
 }
 
