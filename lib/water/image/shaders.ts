@@ -1,10 +1,10 @@
 // lib/water/image/shaders.ts
-// GLSL for the image water: one pass draws the water (keyframe 01, the
-// listening picture, at rest; Thinking, a ball of the owner's churning water
-// turning in 3D, its material taken from the keyframes themselves) moved by
-// the voice, with the exact logo inside it; a second draws the drops that
-// spill. Everything works on the pictures' own sRGB colours, premultiplied,
-// on a transparent canvas.
+// GLSL for the image water: one pass draws the owner's picture (keyframe 01,
+// the plate) moved by the voice, with the exact logo inside it; a second
+// draws the drops that spill. Thinking is lib/water's own water on a canvas
+// under this one: the picture churns, twists and fades into it. Everything
+// works on the picture's own sRGB colours, premultiplied, on a transparent
+// canvas.
 
 /** A full-screen triangle; vP is the scene position in R (+y up). */
 export const FULL_VS = /* glsl */ `#version 300 es
@@ -26,7 +26,6 @@ vec4 plate(vec2 p) { return texture(uPlate, plateUV(p), uPlateBias); }
 
 export const PLATE_FS = /* glsl */ `#version 300 es
 precision highp float;
-precision highp samplerCube;
 in vec2 vP;
 out vec4 oCol;
 ${COMMON}
@@ -35,31 +34,9 @@ uniform vec4 uLogoRect;     // centre x, y and half width, half height of the ar
 uniform vec4 uLogoUV;       // its rectangle in the texture: u0, v0, u1, v1
 uniform mat3 uLogoM;        // the colour the picture gives the logo (premultiplied: M rgb + O a)
 uniform vec3 uLogoO;
-uniform vec3 uGlowCol;      // the logo's glow in the glassy water (the churning water has its own light round it)
+uniform vec3 uGlowCol;      // the logo's glow in the glassy water
 uniform vec3 uGlowLod;      // near and far blur (mip levels) and the near share
-uniform float uGlowW;       // how glassy the water is (1: the listening picture)
 uniform float uLogoRefract;
-
-// ---- Thinking: a ball of the pictures' own water, turning in 3D (scripts/water_material.py) ----
-uniform samplerCube uMat;     // the churning pictures' water round the ball: ln brightness over the light, uMatRange
-uniform sampler2D uLightC;    // the light they were seen in (ln brightness, uLightRange): it stays with the viewer
-uniform sampler2D uRamp;      // the pictures' colour at each brightness (0..1 across)
-uniform sampler2D uRims;      // each churning picture's rim (its lips and spray), unrolled round the ball
-uniform vec2 uMatRange;
-uniform vec2 uLightRange;
-uniform float uMatBias;       // mip bias for the material (keeps it as raspy as the pictures)
-uniform float uLightSpan;
-uniform vec3 uBall;           // the churning ball now: centre x, y and radius (R); it swells from the listening ball's
-uniform mat3 uTurn;           // from the viewer's frame to the ball's: the water under each point now
-uniform mat3 uPlateTurn;      // from the viewer's frame to where the listening picture's water sits (identity at rest)
-uniform float uChurn;         // 0: the listening picture; 1: the churning water
-uniform float uPlateLod;      // the listening picture's light and shade (its blurred self), to carry its water round
-uniform float uRimIn;        // inside the ball, each picture's own lips fade in over the turning water from this radius to the rim
-uniform vec4 uRimGeom;        // inner and outer radius (in the ball's radius), rows of one band, rows from one band to the next
-uniform vec2 uRimSize;        // the rims texture, px
-uniform vec4 uRimA;           // the rims' two phases: band, how far the spray has spread (share of its height), weight
-uniform vec4 uRimB;
-uniform float uPxR;           // R per device pixel
 
 // ---- the voice ----
 uniform float uTime;
@@ -82,6 +59,7 @@ uniform float uCaustic;
 uniform float uGlint;
 uniform vec2 uLimb;
 uniform float uVis;
+uniform float uTwist;       // how far the interior twists as it hands over to Thinking (rad)
 uniform vec3 uH1;           // half vectors of the two lights, their sharpness and gain
 uniform vec3 uH2;
 uniform vec4 uLightPow;     // power 1, gain 1, power 2, gain 2
@@ -97,104 +75,6 @@ uniform int uSprayN;
 uniform vec4 uSprayShape;   // speed (R/s), spread (1/s), fall (R/s^2), life (s)
 
 float wrapd(float a) { return atan(sin(a), cos(a)); }
-
-// ---------- Thinking: the ball turning ----------
-
-const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
-
-// the ball's front surface over x (R, +y up), a unit vector toward the viewer's side
-vec3 front(vec2 x) { return vec3(x, sqrt(max(1.0 - dot(x, x), 0.0))); }
-
-// The churning water at d (its direction on the ball, gx and gy how it
-// changes across the pixel; x is the point in R): the pictures' water that the
-// turn has brought there, in the light at x. The light multiplies the water's
-// brightness; the pictures' own colour scale turns brightness into colour
-// (navy, blue, cyan, white), so water carried into dimmer light stays blue.
-// Four looks a pixel on a rotated grid, each over half the pixel (and
-// uMatBias sharper), averaged as brightness: the pictures' fine strands stay
-// as fine as they are without shimmering. The cube map is filtered
-// anisotropically, so water seen edge-on toward the rim stays sharp along it.
-float matY(vec3 d, vec3 gx, vec3 gy) {
-  return exp(mix(uMatRange.x, uMatRange.y, textureGrad(uMat, d, gx, gy).r));
-}
-vec3 churnAt(vec2 x, vec3 d, vec3 gx, vec3 gy) {
-  float l = mix(uLightRange.x, uLightRange.y, texture(uLightC, vec2(x.x, -x.y) / (2.0 * uLightSpan) + 0.5).r);
-  float k = 0.5 * exp2(uMatBias);
-  vec3 sx = k * gx;
-  vec3 sy = k * gy;
-  float y = matY(d + 0.375 * gx + 0.125 * gy, sx, sy) + matY(d - 0.125 * gx + 0.375 * gy, sx, sy)
-          + matY(d - 0.375 * gx - 0.125 * gy, sx, sy) + matY(d + 0.125 * gx - 0.375 * gy, sx, sy);
-  return texture(uRamp, vec2(clamp(0.25 * y * exp(l), 0.0, 1.0), 0.5)).rgb;
-}
-
-// The listening picture's water as the turning ball carries it: exactly the
-// picture at rest; moving, in the light and shade of where it now is. there is
-// how much of it is there (none where it has gone round behind the ball).
-vec4 plateCarried(vec2 x, out float there) {
-  vec3 v = front(x);
-  vec3 s = uPlateTurn * v;
-  vec4 c = plate(s.xy);
-  float now = dot(textureLod(uPlate, plateUV(x), uPlateLod).rgb, LUM);
-  float was = dot(textureLod(uPlate, plateUV(s.xy), uPlateLod).rgb, LUM);
-  c.rgb = min(c.rgb * (now / max(was, 0.02)), vec3(c.a));
-  there = smoothstep(0.0, 0.6, s.z / max(v.z, 1e-4));
-  return c;
-}
-
-// One churning picture's rim (band b) at angle th, radius rho (R), premultiplied.
-vec4 rimBand(float b, float th, float rho) {
-  float f = (rho - uRimGeom.x) / (uRimGeom.y - uRimGeom.x);
-  if (f <= 0.0 || f >= 1.0) return vec4(0.0);
-  float row = b * uRimGeom.w + 0.5 + f * (uRimGeom.z - 1.0);
-  return texture(uRims, vec2(th * 0.15915494 + 0.5, row / uRimSize.y));
-}
-
-// The rims round the churning ball (q in its radius): each phase one picture's
-// lips and spray, flung out from the rim as it goes (the next one's rising as it
-// fades). Inside the ball the same pictures' lips fade in over the turning water
-// toward the rim, so the ball's edge is the pictures' own ragged edge, its
-// strands running on across it into the spray.
-vec4 churnRim(vec2 q) {
-  float r = length(q);
-  if (r < uRimIn) return vec4(0.0);
-  float th = atan(q.y, q.x);
-  if (r < 1.0) {
-    vec4 c = uRimA.z * rimBand(uRimA.x, th, r) + uRimB.z * rimBand(uRimB.x, th, r);
-    return min(c, vec4(1.0)) * smoothstep(uRimIn, 1.0, r);
-  }
-  vec4 c = uRimA.z * rimBand(uRimA.x, th, 1.0 + (r - 1.0) / (1.0 + uRimA.y));
-  c += uRimB.z * rimBand(uRimB.x, th, 1.0 + (r - 1.0) / (1.0 + uRimB.y));
-  return min(c, vec4(1.0));
-}
-
-// The water at x: the listening picture (exactly, at rest), or the churning
-// ball, or on the way from one to the other as the ball starts or stops turning.
-vec4 waterAt(vec2 x) {
-  vec4 pl = plate(x);
-  if (uChurn <= 0.0) return pl;
-  vec2 q = (x - uBall.xy) / uBall.z;
-  float r = length(q);
-  // the water's direction on the ball and how it changes across the pixel,
-  // taken here, while every pixel of the quad is still on the same path
-  vec3 d = uTurn * front(q * min(1.0, 0.999 / max(r, 1e-6)));
-  vec3 gx = dFdx(d);
-  vec3 gy = dFdy(d);
-  float px = uPxR / uBall.z;
-  float edge = 1.0 - smoothstep(1.0 - 1.5 * px, 1.0 + 0.5 * px, r);   // the ball's own edge
-  vec4 churn = churnRim(q);
-  if (r < 1.0 + 0.5 * px) churn += edge * (1.0 - churn.a) * vec4(churnAt(x, d, gx, gy), 1.0);
-  if (uChurn >= 1.0) return churn;
-  float there = 1.0;
-  vec4 calm = length(x) < 1.0 ? plateCarried(x, there) : pl;
-  // Coming in, the churning water takes the ball from the rim inward, its
-  // spray first and then its brightest strands (as in the pictures the ridges
-  // build and the beads leave at the rim before the whole ball churns); going
-  // back to rest, the middle calms first. Never the two pictures at once.
-  float y = dot(churn.rgb, LUM) / max(churn.a, 1e-3);
-  float front = 1.6 - 2.0 * uChurn - 0.3 * (y - 0.3);
-  float w = max(smoothstep(front - 0.1, front + 0.1, r), 1.0 - there);
-  return mix(calm, churn, w);
-}
 
 // keyframe 05's fine detail at p: the picture less its blurred self
 vec4 detail(vec2 p, float lod) {
@@ -360,11 +240,18 @@ void main() {
               * (1.0 - smoothstep(0.985, 1.0, rq));
 
   // 3. Where the water under this pixel comes from: bent by the waves and the
-  //    wobble's tilt, swayed by the currents.
+  //    wobble's tilt, swayed by the currents, and twisted as it hands over
+  //    to Thinking.
   vec2 refr = -uRefr * g.xy;
   float core = 1.0 - smoothstep(0.78, 0.97, rq);
-  vec2 src = q + refr + uFlow * currents(q, uTime) * core;
-  vec4 water = waterAt(src);
+  vec2 src = q;
+  if (uTwist > 0.0) {
+    float a = uTwist * (1.0 - rq * rq) * (1.0 - rq * rq) * core;
+    float c = cos(a), sn = sin(a);
+    src = vec2(c * q.x - sn * q.y, sn * q.x + c * q.y);
+  }
+  src += refr + uFlow * currents(q, uTime) * core;
+  vec4 water = plate(src);
 
   // 3b. Keyframe 05's fine wet ridges where the voice ruffles the water.
   if (ridge > 0.002) water.rgb = clamp(water.rgb + detail(src, uDetailLod.x).rgb * (uRidgeGain * ridge * water.a), 0.0, water.a);
@@ -386,7 +273,7 @@ void main() {
   // 5. The exact logo inside the water, in the pictures' colours, with its glow in glassy water.
   //    It sits still in the middle of the ball (only the waves bend it a little).
   vec2 lp = p + uLogoRefract * refr;
-  water.rgb += uGlowCol * (uGlowW * logoGlow(lp)) * water.a;
+  water.rgb += uGlowCol * logoGlow(lp) * water.a;
   vec4 logo = logoAt(lp);
   vec4 col = logo + (1.0 - logo.a) * water;
 

@@ -1,21 +1,25 @@
 'use client';
 
-// /admin/design/water-sphere: the water sphere against the owner's own
-// pictures (docs/water-sphere/handoff): Listening is keyframe 01 itself,
-// Speaking moves it with the voice, and Thinking turns a ball of the owner's
-// churning water in 3D (lib/water/image). Admin only by placement; no business data.
+// /admin/design/water-sphere: the water sphere against its handoff
+// (docs/water-sphere/handoff, revision 1.2): the owner's picture as the
+// water (lib/water/image) for Listening and Speaking, and the living water
+// (lib/water) for Thinking. Admin only by placement; no business data.
 
 import PageHeader from '@/components/ui/PageHeader';
 import PictureReview from '@/components/water/PictureReview';
+import WaterReview from '@/components/water/WaterReview';
 
 export default function WaterSpherePage() {
   return (
     <div data-bento>
       <PageHeader
         title="The water sphere"
-        subtitle="The AI-BOS sphere made of the owner's own pictures of the water, with the exact logo inside, beside every keyframe. Check a change here before it ships."
+        subtitle="The AI-BOS sphere as real water with the exact logo inside, beside every reference the handoff gave. Check a change here before it ships."
       />
-      <PictureReview />
+      <div className="ws-page">
+        <PictureReview />
+        <WaterReview />
+      </div>
     </div>
   );
 }

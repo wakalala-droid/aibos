@@ -3,29 +3,26 @@
 //
 // The owner: "Use the actual images themselves that I gave you ... when it's
 // still listening, it should be still ... when it's talking, it should have
-// some motion with the waves in the water, kinda spilling from it". Then
-// Thinking from the sixteen keyframes, and the talking ball "a little more
-// wobbly ... make it look 3D, realistic sphere." The keyframes shown one
-// after the other were rejected outright (29 Nov): "It's actually supposed to
-// be a 3D ... render of water in that direction itself ... Use the very same
-// textures from the images ... Make it as raspy as images."
+// some motion with the waves in the water, kinda spilling from it ... when
+// it's thinking, it's got its own animation, like which you've already done."
+// Then the talking ball "a little more wobbly ... make it look 3D, realistic
+// sphere." Thinking made from the keyframes was tried twice (shown in turn,
+// 29 Nov; a churning ball, 1 Dec 2026) and rejected both times: "let's just
+// go with the first version ... the water was much more realistic".
 //
 // So Listening is keyframe 01 of the handoff exactly (public/water/plate,
 // built by scripts/water_plate.py), with the exact logo where the picture
-// drew its own. Thinking is a ball of the pictures' own churning water
-// turning in 3D (public/water/churn, built by scripts/water_material.py):
-// six of the raspy keyframes wrapped round it, each facing the viewer once
-// a turn, turning about the axis their bright bands run round, lit as they
-// are lit. Speaking moves the listening picture: the ball's rim wobbles in
-// its own 2, 3 and 4 lobed modes while its middle stays (as a water ball
+// drew its own. Speaking moves the listening picture: the ball's rim wobbles
+// in its own 2, 3 and 4 lobed modes while its middle stays (as a water ball
 // does), its front swells and settles like a lens, waves run over it and bend
-// the light inside, and water spills from the rim.
+// the light inside, and water spills from the rim. Thinking hands over to
+// lib/water's renderer, unchanged.
 //
 // Units as in lib/water: lengths in R (the ball's radius), seconds, radians,
 // colours sRGB 0..1 (the picture is sRGB; this water works on it directly).
 
 export const IMAGE = {
-  /** The same framing as lib/water (WATER.scene.viewSpan) and its stills: +-1.55 R across the canvas. */
+  /** The same framing as lib/water (WATER.scene.viewSpan): the two waters line up for the change to Thinking. */
   viewSpan: 3.1,
 
   logo: {
@@ -161,30 +158,21 @@ export const IMAGE = {
     low: 0.6,
   },
 
-  /**
-   * Thinking: the ball turns about CHURN.axis (the line the pictures' bright
-   * bands run round), at `spin` rad/s once it has gathered speed over `in`
-   * seconds; the churning water comes in with it, taking the listening ball
-   * from the rim inward (its spray first, then its brightest strands). Back to rest over `out` seconds, keyframe 01 comes
-   * round into place exactly. The rims: one picture's lips and spray rise,
-   * are flung out by `rimSpread` (in R past the rim, over a phase) and fade
-   * as the next rises, `rimPeriod` seconds apart, at `rimGain`. The listening
-   * picture carried by the turn is relit by the light at mip `plateLod`.
-   * The material is sampled `matBias` mip levels sharper than plain
-   * trilinear filtering would (it is the pictures' fine raspiness). Inside
-   * the ball the pictures' own lips fade in over the turning water from
-   * `rimInside` (in the ball's radius) to the rim, so the edge is theirs.
-   */
-  churn: {
-    spin: 0.5,
-    in: 1.4,
-    out: 1.4,
-    rimPeriod: 1.8,
-    rimSpread: 0.6,
-    rimGain: 1,
-    plateLod: 5,
-    matBias: -0.4,
-    rimInside: 0.955,
+  /** The change to and from Thinking (seconds after the request). The picture churns as it hands over. */
+  change: {
+    toThinking: { churn: [0, 0.6] as const, fade: [0.12, 0.6] as const },
+    /** lib/water calms over 1.2 s (beads home by 1.1 s); the picture comes back as it does. */
+    fromThinking: { fade: [0.55, 1.15] as const, churn: [0.55, 1.4] as const },
+    /** How far the interior twists at full churn (rad) and how much its currents grow (R). */
+    twist: 0.9,
+    churnFlow: 0.03,
+    /**
+     * Where lib/water draws the logo, against the picture's: picture = scale x
+     * lib/water + shift (R), fitted on the two Listening stills (the logos
+     * overlap 0.62 as they are, 0.91 so). The picture's logo slides there in
+     * the first third of the change, so the two cross over as one logo.
+     */
+    logo: { scale: 1.014, shift: [-0.016, -0.004] as const },
   },
 
   /**
